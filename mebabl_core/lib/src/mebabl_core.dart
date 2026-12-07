@@ -14,9 +14,10 @@ import 'config/mebabl_config.dart';
 
 /// Entry point for the Mebabl Flutter SDK.
 ///
-/// Core owns public application authentication and shared infrastructure.
-/// User registration, login, refresh, and logout are implemented by the
-/// separate `mebabl_auth` package.
+/// Core owns the current client-Application context, public application
+/// authentication, scoped token storage and shared infrastructure. The
+/// Project owns the canonical Account identity; `mebabl_auth` manages the
+/// Account session as projected into the configured Application.
 class MebablCore {
   static MebablCore? _instance;
   static Future<MebablCore>? _initializationFuture;
@@ -115,8 +116,15 @@ class MebablCore {
     FlutterSecureStorage? secureStorage,
   }) {
     final storage = secureStorage ?? const FlutterSecureStorage();
-    final userTokenStorage = MebablTokenStorage(storage: storage);
-    final appTokenStorage = MebablApplicationTokenStorage(storage: storage);
+    final storageNamespace = config.storageNamespace;
+    final userTokenStorage = MebablTokenStorage(
+      storage: storage,
+      namespace: storageNamespace,
+    );
+    final appTokenStorage = MebablApplicationTokenStorage(
+      storage: storage,
+      namespace: storageNamespace,
+    );
 
     final http = MebablHttpClient(
       config: config,

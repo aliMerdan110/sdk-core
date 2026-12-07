@@ -1,6 +1,6 @@
-# mebabl_core 1.2.0
+# mebabl_core 1.4.0
 
-Core infrastructure for the Mebabl Flutter SDK.
+Core infrastructure for the Babilo Flutter SDK. A Project is the ownership and identity boundary; each configured Application is a client context within that Project.
 
 ## Configuration asset
 
@@ -68,8 +68,7 @@ await core.http.get(
 );
 ```
 
-The `mebabl_auth` package should implement `MebablAuthProvider` and register it
-once initialized:
+The `mebabl_auth` package registers its Account-session provider with Core once initialized:
 
 ```dart
 core.addAuthProvider(authProvider);
@@ -84,8 +83,12 @@ rotation, logout, and user session lifecycle.
 - `MebablApplicationTokenStorage` stores the public Application JWT.
 - `MebablTokenStorage` stores the User access and refresh tokens.
 
-The two token types use separate secure-storage keys. `MebablCore.reset()`
-resets the in-memory singleton only; it does not erase persisted tokens.
+The two token types use separate secure-storage keys, namespaced by
+`applicationId` and `platformId`. This prevents one client Application from
+overwriting another Application's session on the same device. Existing
+installations may need to sign in once after upgrading because old unscoped
+token keys are not reused across Applications. `MebablCore.reset()` resets
+the in-memory singleton only; it does not erase persisted tokens.
 
 ## Errors
 
@@ -93,3 +96,12 @@ HTTP failures are converted to `MebablException`. Use `statusCode` and its
 classification getters (`isUnauthorized`, `isConflict`, `isRateLimited`,
 `isServerError`, and others) rather than comparing the `message` string.
 Request and response bodies are not printed by Core.
+
+## Identity model
+
+- `Project` is the ownership and identity boundary.
+- `AccountId` is the canonical user identity shared across client Applications in the Project.
+- `ApplicationUserId` identifies this Account projection inside the configured Application.
+- `ApplicationId` and `PlatformId` identify the client context; they do not replace `AccountId`.
+
+The Application JWT remains limited to public SDK endpoints such as registration and login. The Account access token is attached only to requests using `MebablAuthMode.user`.

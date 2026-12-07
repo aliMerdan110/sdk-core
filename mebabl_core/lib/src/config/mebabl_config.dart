@@ -13,6 +13,13 @@ class MebablConfig {
   final String? bundleId;
   final String? domain;
 
+  /// A stable per-client token-storage scope.
+  ///
+  /// User refresh tokens are tied to an ApplicationUser projection, so two
+  /// client Applications in the same Project must not overwrite each other's
+  /// local token pairs.
+  String get storageNamespace => '$applicationId:$platformId';
+
   const MebablConfig({
     required this.applicationId,
     required this.platformId,

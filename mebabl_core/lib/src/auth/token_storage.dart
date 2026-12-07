@@ -1,17 +1,40 @@
+import 'dart:convert';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// Secure storage for the user session managed by `mebabl_auth`.
 ///
 /// Application tokens use a separate storage class and a separate key.
+/// When a namespace is supplied, the pair is isolated by Application and
+/// platform so another client application cannot overwrite this session.
 class MebablTokenStorage {
   static const String _accessTokenKey = 'mebabl_access_token';
   static const String _refreshTokenKey = 'mebabl_refresh_token';
 
   final FlutterSecureStorage _storage;
+  final String? _namespace;
 
   MebablTokenStorage({
     FlutterSecureStorage? storage,
-  }) : _storage = storage ?? const FlutterSecureStorage();
+    String? namespace,
+  })  : _storage = storage ?? const FlutterSecureStorage(),
+        _namespace = _normalizeNamespace(namespace);
+
+  static String? _normalizeNamespace(String? value) {
+    final normalized = value?.trim();
+    return normalized == null || normalized.isEmpty ? null : normalized;
+  }
+
+  String _key(String baseKey) {
+    final namespace = _namespace;
+    if (namespace == null) return baseKey;
+    final encoded =
+        base64Url.encode(utf8.encode(namespace)).replaceAll('=', '');
+    return '${baseKey}_$encoded';
+  }
+
+  String get _scopedAccessTokenKey => _key(_accessTokenKey);
+  String get _scopedRefreshTokenKey => _key(_refreshTokenKey);
 
   Future<void> saveTokens({
     required String accessToken,
@@ -25,11 +48,11 @@ class MebablTokenStorage {
       // Write sequentially. If either write fails, remove both values so a
       // partially updated pair cannot be mistaken for a valid session.
       await _storage.write(
-        key: _accessTokenKey,
+        key: _scopedAccessTokenKey,
         value: accessToken,
       );
       await _storage.write(
-        key: _refreshTokenKey,
+        key: _scopedRefreshTokenKey,
         value: refreshToken,
       );
     } catch (_) {
@@ -42,16 +65,17 @@ class MebablTokenStorage {
     }
   }
 
-  Future<String?> getAccessToken() => _storage.read(key: _accessTokenKey);
+  Future<String?> getAccessToken() => _storage.read(key: _scopedAccessTokenKey);
 
-  Future<String?> getRefreshToken() => _storage.read(key: _refreshTokenKey);
+  Future<String?> getRefreshToken() =>
+      _storage.read(key: _scopedRefreshTokenKey);
 
   Future<void> saveAccessToken(String accessToken) {
     if (accessToken.trim().isEmpty) {
       throw ArgumentError.value(
           accessToken, 'accessToken', 'Must not be empty.');
     }
-    return _storage.write(key: _accessTokenKey, value: accessToken);
+    return _storage.write(key: _scopedAccessTokenKey, value: accessToken);
   }
 
   Future<void> saveRefreshToken(String refreshToken) {
@@ -59,7 +83,7 @@ class MebablTokenStorage {
       throw ArgumentError.value(
           refreshToken, 'refreshToken', 'Must not be empty.');
     }
-    return _storage.write(key: _refreshTokenKey, value: refreshToken);
+    return _storage.write(key: _scopedRefreshTokenKey, value: refreshToken);
   }
 
   Future<bool> hasSession() async {
@@ -72,7 +96,7 @@ class MebablTokenStorage {
   }
 
   Future<void> clear() async {
-    await _storage.delete(key: _accessTokenKey);
-    await _storage.delete(key: _refreshTokenKey);
+    await _storage.delete(key: _scopedAccessTokenKey);
+    await _storage.delete(key: _scopedRefreshTokenKey);
   }
 }

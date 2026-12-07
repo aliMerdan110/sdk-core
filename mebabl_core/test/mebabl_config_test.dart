@@ -17,6 +17,7 @@ void main() {
       expect(config.apiKey, 'public-key');
       expect(config.baseUrl, 'https://api.example.com');
       expect(config.packageName, 'com.example.app');
+      expect(config.storageNamespace, 'app-id:platform-id');
     });
 
     test('does not serialize a legacy apiSecret field', () {
