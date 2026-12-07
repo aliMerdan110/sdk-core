@@ -10,13 +10,23 @@ class QueryService {
 
   QueryService({required this.core});
 
-  Future<QueryPage> execute(QueryRequest request) async {
+  /// Executes a query under the published `list` rule.
+  ///
+  /// [publicApplication] selects the limited Public Application JWT. The
+  /// server applies Account/document access constraints before pagination;
+  /// this flag does not bypass Database Security Rules.
+  Future<QueryPage> execute(
+    QueryRequest request, {
+    bool publicApplication = false,
+  }) async {
     request.validate();
     final code = request.normalizedCollectionCode;
     final response = await core.http.post(
       '/api/sdk/data/collections/by-code/${Uri.encodeComponent(code)}/query',
       data: request.toJson(),
-      authMode: MebablAuthMode.user,
+      authMode: publicApplication
+          ? MebablAuthMode.application
+          : MebablAuthMode.user,
     );
 
     final data = response.data;
@@ -36,9 +46,12 @@ class QueryService {
     return page;
   }
 
+  /// Fetches the next page using the same user or public Application context
+  /// selected for the first page.
   Future<QueryPage> executeNext({
     required QueryRequest request,
     required QueryPage previousPage,
+    bool publicApplication = false,
   }) {
     final code = CollectionsService.normalizeCollectionCode(request.collectionCode);
     if (code != previousPage.collectionCode.toLowerCase()) {
@@ -52,12 +65,18 @@ class QueryService {
 
     final token = previousPage.nextPageToken;
     if (token != null) {
-      return execute(request.copyWith(offset: 0, pageToken: token));
+      return execute(
+        request.copyWith(offset: 0, pageToken: token),
+        publicApplication: publicApplication,
+      );
     }
 
     final nextOffset = previousPage.nextOffset;
     if (nextOffset != null) {
-      return execute(request.copyWith(offset: nextOffset, clearPageToken: true));
+      return execute(
+        request.copyWith(offset: nextOffset, clearPageToken: true),
+        publicApplication: publicApplication,
+      );
     }
 
     throw const FormatException(

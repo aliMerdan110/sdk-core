@@ -19,8 +19,8 @@ Collections are addressed by a stable code such as `user_profiles`. The backend 
 
 ```yaml
 dependencies:
-  mebabl_database: ^1.1.0
-  mebabl_core: ^1.2.0
+  mebabl_database: ^1.3.0
+  mebabl_core: ^1.4.0
 ```
 
 Then run:
@@ -35,7 +35,7 @@ flutter pub get
 - Dart 3.8.1 or later.
 - `mebabl_core`.
 - A configured Mebabl Project and Application.
-- An authenticated Application User for SDK database operations.
+- A configured Project Application. Authenticated reads and all writes use the Account session; public reads may use the limited Public Application JWT when the published Database Rules grant the `public` principal.
 
 ## Initialization
 
@@ -63,7 +63,13 @@ Future<void> main() async {
 A collection is identified by its code, not by an internal GUID. Do not create collections manually in the SDK.
 
 ```dart
+// User-scoped catalog discovery:
 final collections = await database.collections.list();
+
+// Public Application reads only. The backend still evaluates published rules:
+final publicCollections = await database.collections.list(
+  publicApplication: true,
+);
 
 for (final collection in collections) {
   print('${collection.code}: ${collection.name}');
@@ -112,6 +118,13 @@ final document = await database.documents.get(
   documentId: documentId,
 );
 
+// Public Application read; only a matching `public` rule can allow access:
+final publicDocument = await database.documents.get(
+  collectionCode: 'products',
+  documentId: documentId,
+  publicApplication: true,
+);
+
 print(document.data);
 ```
 
@@ -120,6 +133,12 @@ print(document.data);
 ```dart
 final documents = await database.documents.list(
   collectionCode: 'products',
+);
+
+// Public Application list:
+final publicDocuments = await database.documents.list(
+  collectionCode: 'products',
+  publicApplication: true,
 );
 
 for (final document in documents) {
@@ -184,6 +203,13 @@ final request = QueryRequest(
 );
 
 final page = await database.query.execute(request);
+
+// A public query uses the Public Application JWT. The backend still enforces
+// the published `list` rule and filters every document before pagination:
+final publicPage = await database.query.execute(
+  request,
+  publicApplication: true,
+);
 
 for (final document in page.items) {
   print(document.data);

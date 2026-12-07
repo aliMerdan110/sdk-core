@@ -17,12 +17,15 @@ class CollectionsService {
   /// Lists materialized collections visible under the active Database Rules.
   ///
   /// A collection must have a published policy that grants collection
-  /// discovery to the current user. Owner-only collections are intentionally
-  /// not enumerated by this project-wide catalog endpoint.
-  Future<List<Collection>> list() async {
+  /// discovery to the caller. Set [publicApplication] to use the limited
+  /// Public Application JWT for public-principal reads. Owner-only collections
+  /// are intentionally not enumerated by this project-wide catalog endpoint.
+  Future<List<Collection>> list({bool publicApplication = false}) async {
     final response = await core.http.get(
       _catalogPath,
-      authMode: MebablAuthMode.user,
+      authMode: publicApplication
+          ? MebablAuthMode.application
+          : MebablAuthMode.user,
     );
 
     final raw = response.data;
@@ -47,14 +50,18 @@ class CollectionsService {
     return List<Collection>.unmodifiable(collections);
   }
 
-  /// Gets a materialized collection by its stable code when the current user
-  /// is allowed to discover it through the published collection rules.
+  /// Gets a materialized collection by its stable code when the caller is
+  /// allowed to discover it through the published collection rules. Set
+  /// [publicApplication] for a public-principal read.
   ///
   /// Owner-only collections are intentionally omitted from the global
   /// catalog; use their known [code] directly with documents or query APIs.
-  Future<Collection> get({required String code}) async {
+  Future<Collection> get({
+    required String code,
+    bool publicApplication = false,
+  }) async {
     final normalizedCode = normalizeCollectionCode(code);
-    final collections = await list();
+    final collections = await list(publicApplication: publicApplication);
 
     for (final collection in collections) {
       if (normalizeCollectionCode(collection.code) == normalizedCode) {

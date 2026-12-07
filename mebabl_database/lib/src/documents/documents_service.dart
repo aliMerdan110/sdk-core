@@ -46,28 +46,39 @@ class DocumentsService {
   }
 
   /// Gets a document by its backend document ID within a collection code.
+  /// Set [publicApplication] to use the limited Public Application JWT; the
+  /// backend still evaluates the published `get` rule before returning data.
   Future<Document> get({
     required String collectionCode,
     required String documentId,
+    bool publicApplication = false,
   }) async {
     final path = _collectionPath(collectionCode);
     final document = _normalizeId(documentId, 'documentId');
 
     final response = await core.http.get(
       '$path/documents/${Uri.encodeComponent(document)}',
-      authMode: MebablAuthMode.user,
+      authMode: publicApplication
+          ? MebablAuthMode.application
+          : MebablAuthMode.user,
     );
 
     return Document.fromJson(_readObject(response.data, 'get document'));
   }
 
-  /// Lists documents in a collection allowed by the published `list` rule.
-  Future<List<Document>> list({required String collectionCode}) async {
+  /// Lists documents allowed by the published `list` rule.
+  /// Set [publicApplication] to use the limited Public Application JWT.
+  Future<List<Document>> list({
+    required String collectionCode,
+    bool publicApplication = false,
+  }) async {
     final path = _collectionPath(collectionCode);
 
     final response = await core.http.get(
       '$path/documents',
-      authMode: MebablAuthMode.user,
+      authMode: publicApplication
+          ? MebablAuthMode.application
+          : MebablAuthMode.user,
     );
     final raw = response.data;
 
