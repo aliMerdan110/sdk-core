@@ -1,0 +1,16 @@
+name: mebabl_stories
+version: 1.2.0
+description: Typed Flutter SDK for Babilo ephemeral social stories.
+
+repository: https://github.com/alimirdan110/mebabl_stories
+environment:
+  sdk: ">=3.8.1 <4.0.0"
+  flutter: ">=3.32.0"
+dependencies:
+  mebabl_core: ^1.4.0
+  mebabl_storage: ^2.0.1
+  dio: ^5.11.1
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0

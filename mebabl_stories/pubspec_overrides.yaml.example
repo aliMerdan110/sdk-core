@@ -1,0 +1,5 @@
+dependency_overrides:
+  mebabl_core:
+    path: ../mebabl_core
+  mebabl_storage:
+    path: ../mebabl_storage
