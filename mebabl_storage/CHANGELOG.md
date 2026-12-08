@@ -1,13 +1,18 @@
-## 1.1.2
+# Changelog
 
-- Export the `StorageFile` compatibility type alias for uploaded-file metadata.
-- Make `createdAt` optional when constructing file metadata locally.
-- Keep `MebablStoredFile` as the canonical model name.
+## 2.0.0
 
-## 1.0.0
+- Replaced legacy Storage V2 object operations with the unified Project Media API.
+- Added upload, media library, media details, visibility, delivery-link, variant,
+  streaming-download, and MediaAsset deletion operations.
+- Added stable backend-aligned media kind, processing status, visibility, and
+  variant enums.
+- Removed duplicate legacy StoredFile models and service implementations.
+- Kept attachment linking and unlinking in the owning resource SDKs; deleting a
+  shared MediaAsset remains a separate guarded operation.
 
-- Initial Project-scoped Storage SDK for Mebabl Platform Storage V2.
-- Upload files from paths or bytes, with progress and cancellation support.
-- List authorized objects, resolve content URLs, download or stream content, and delete files.
-- Support authenticated and anonymous reads as evaluated by published Storage Security Rules.
-- Keep provider keys and physical storage keys out of SDK models.
+## 2.0.1
+
+- Fixed public library directive ordering.
+- Replaced legacy Storage V2 model tests with Project Media model and delivery-link tests.
+- Removed stale references to `StorageFile`, `MebablStoredFile`, and `MebablStorageObjectPage`.

@@ -1,269 +1,183 @@
 # mebabl_storage
 
-Flutter SDK for the **Project-scoped Storage V2** service in Mebabl Platform.
+Flutter SDK for the unified **Project Media** service in Babilo Platform.
 
-`mebabl_storage` provides object upload, authorized listing, URL resolution,
-content download/streaming, and deletion. It uses `mebabl_core` for the
-configured API client and User JWT. It does not create buckets or administer
-Storage Security Rules; those are Project Console responsibilities.
+The package uploads and manages shared `MediaAsset` records. Each asset belongs
+to a Project and can be referenced by multiple Project applications and
+resource modules. Commerce, profiles, content, stories, and chat store the
+`mediaAssetId`; they do not upload duplicate copies of the same file.
 
-
-### Uploaded file model naming
-
-The upload response model is available under both `MebablStoredFile` and the
-compatibility alias `StorageFile`. Both names refer to the same type:
-
-```dart
-final StorageFile file = StorageFile.fromJson(responseJson);
-// Equivalent: final MebablStoredFile file = MebablStoredFile.fromJson(responseJson);
-```
+This SDK does not expose the legacy `StoredFile` / Storage V2 object API. The
+backend remains responsible for bucket selection, physical storage keys,
+security-rule evaluation, processing, variants, delivery authorization, and
+physical cleanup.
 
 ## Requirements
 
 - Flutter `>=3.32.0`
 - Dart `>=3.8.1 <4.0.0`
-- `mebabl_core: ^1.2.0`
-- Mebabl Platform API with Storage V2 deployed
+- `mebabl_core: ^1.4.0`
+- Babilo Platform API with Project Media phases 43–47 deployed
 
-## Installation
+## Initialize
 
-Add the package and the Core SDK to `pubspec.yaml`:
-
-```yaml
-dependencies:
-  mebabl_core: ^1.2.0
-  mebabl_storage: ^1.0.0
-```
-
-For local development, use a path dependency instead:
-
-```yaml
-dependencies:
-  mebabl_storage:
-    path: ../mebabl_storage
-```
-
-## Initialization
-
-Initialize Core and the authentication provider first. Then create the service:
+Initialize Core and the authentication provider once, then construct the
+service:
 
 ```dart
-import 'package:mebabl_core/mebabl_core.dart';
-import 'package:mebabl_storage/mebabl_storage.dart';
-
 final core = await MebablCore.initialize();
-final storage = MebablStorageService(core: core);
+final media = MebablMediaService(core: core);
 ```
 
-The exact Core initialization arguments depend on the app's existing
-`mebabl_core` configuration. This package does not initialize Core a second
-time and does not own token storage.
+`MebablStorageService` is an alias for `MebablMediaService` for package-name
+continuity. Both names use the same unified Media implementation.
 
-## Upload a file
+## Upload
 
 ```dart
-final storedFile = await storage.uploadFile(
+final asset = await media.uploadFile(
   filePath: selectedFile.path,
-  path: 'post-drafts/$currentUserId/$draftId',
-  // The SDK detects the MIME type from the file extension when omitted.
-  contentType: 'image/jpeg',
+  visibility: MebablMediaVisibility.private,
   onSendProgress: (sent, total) {
     final progress = total == 0 ? 0.0 : sent / total;
-    // Update the UI with progress.
   },
 );
 
-print(storedFile.id);
-print(storedFile.path);
+// Keep this ID as the resource reference. Do not store a provider key or URL.
+final mediaAssetId = asset.id;
 ```
 
-If `bucketId` is omitted, the API resolves the Project's active default
-bucket. To upload to a named bucket, pass its GUID:
+Upload bytes directly when the picker returns an in-memory file:
 
 ```dart
-final storedFile = await storage.uploadFile(
-  filePath: file.path,
-  bucketId: configuredBucketId,
-  path: 'documents/$currentUserId',
-  contentType: 'application/pdf',
-);
-```
-
-`path` is a relative **directory**. The backend appends the file name. Do not
-include the file name in `path`. The current backend rejects a second upload to
-an already occupied object path; it does not replace an existing object. Use a
-new path, or delete an unreferenced old file before uploading a replacement.
-
-## Upload bytes
-
-Use bytes when the app is using a picker that returns memory data or when
-targeting Flutter Web:
-
-```dart
-final storedFile = await storage.uploadBytes(
+final asset = await media.uploadBytes(
   bytes: pickedBytes,
-  fileName: 'avatar.webp',
-  path: 'profiles/$currentUserId',
-  contentType: 'image/webp',
+  fileName: 'product-image.webp',
+  visibility: MebablMediaVisibility.private,
 );
 ```
 
-The SDK detects a MIME type from the filename when `contentType` is omitted; you may override it when the picker supplies a trusted type. The current backend limit is **50 MiB per object**. The API and the published
-Storage Security Rules enforce the effective upload authorization and
-constraints independently. The SDK's size check is only an early client-side
-check. The current Backend validates the MIME type syntax but does not inspect
-file signatures; therefore `contentTypes` rules currently validate the MIME
-type declared by the client, not the actual file format. Add server-side file
-signature validation before trusting uploaded content types in production.
+The upload response normally starts in `queued` state. Processing is
+asynchronous; use `getMedia(mediaId: asset.id)` until `status` is `ready`,
+`failed`, or `rejected`. Server limits vary by media kind; the absolute request
+limit is 512 MiB and the backend is authoritative.
 
-## List objects
+## Reuse and detach
 
-The SDK lists objects within a known bucket. The current SDK API does not
-expose a public endpoint to enumerate all Project buckets; bucket management
-and discovery are handled by the Developer Console.
+Upload an asset once and use its `id` wherever a Project module accepts a
+`mediaAssetId`. The same asset may be referenced by more than one supported resource, subject
+to Project Account ownership, that module's validation, and its permissions.
+
+This package deliberately has no generic detach operation. Removing or
+restoring a product image, post attachment, profile image, or chat attachment
+belongs to the owning module SDK and is integrated in that module's Phase 8
+step. Detaching a link must not delete the shared MediaAsset.
+
+## Library and metadata
 
 ```dart
-final page = await storage.listObjects(
-  bucketId: configuredBucketId,
-  prefix: 'post-drafts/$currentUserId',
+final page = await media.listMedia(
   page: 1,
-  pageSize: 50,
+  pageSize: 24,
+  kind: MebablMediaKind.image,
+  status: MebablMediaProcessingStatus.ready,
 );
 
-for (final item in page.items) {
-  print('${item.fileName}: ${item.size} bytes');
+final details = await media.getMedia(mediaId: mediaAssetId);
+final variants = details.variants;
+```
+
+The library is scoped to the authenticated user's Project. The SDK models only
+public media metadata; physical storage keys and provider internals are never
+exposed.
+
+## Display and delivery
+
+Request a short-lived delivery link for the original asset:
+
+```dart
+final delivery = await media.createDeliveryLink(mediaId: mediaAssetId);
+final imageUrl = delivery.url;
+```
+
+Or request a generated variant:
+
+```dart
+final preview = await media.createDeliveryLink(
+  mediaId: mediaAssetId,
+  variantKind: MebablMediaVariantKind.imageMedium,
+);
+```
+
+For HLS playback:
+
+```dart
+final hls = await media.createDeliveryLink(
+  mediaId: videoMediaAssetId,
+  variantKind: MebablMediaVariantKind.hlsMasterPlaylist,
+);
+```
+
+Delivery links are short-lived bearer capabilities. Do not persist them, log
+them, or expose them in analytics. Request a fresh link when needed. The SDK
+uses an isolated unauthenticated HTTP client for the returned delivery URL so
+Core's application/user authorization headers are not forwarded to a CDN host.
+
+For in-memory downloads:
+
+```dart
+final bytes = await media.downloadBytes(mediaId: mediaAssetId);
+```
+
+For large assets, stream instead of buffering:
+
+```dart
+final response = await media.openRead(mediaId: mediaAssetId);
+await for (final chunk in response.stream) {
+  // Write or process each chunk.
 }
-
-if (page.hasMore) {
-  // Request the next page.
-}
 ```
 
-The backend authorizes the requested `list` prefix and filters each object
-before including its metadata. `pageSize` must be between 1 and 100.
+Call `media.dispose()` when the service is no longer used. It closes only the
+isolated delivery client; it does not close the Core SDK client.
 
-## Get URL and read content
-
-```dart
-final uri = await storage.getDownloadUrl(fileId: storedFile.id);
-
-final bytes = await storage.downloadFile(fileId: storedFile.id);
-```
-
-For large files, stream the response instead of buffering it all in memory:
+## Visibility
 
 ```dart
-final content = await storage.openRead(fileId: storedFile.id);
-print(content.contentType);
-print(content.contentLength);
-
-await for (final chunk in content.stream) {
-  // Write each chunk to a file or feed it to a consumer.
-}
-```
-
-Byte-range reads are supported by the API:
-
-```dart
-final firstChunk = await storage.downloadFile(
-  fileId: storedFile.id,
-  range: 'bytes=0-1048575',
+await media.changeVisibility(
+  mediaId: mediaAssetId,
+  visibility: MebablMediaVisibility.public,
 );
 ```
 
-### Public objects
+Visibility does not bypass Storage Security Rules or parent-resource access
+checks. The backend authorizes each delivery request.
 
-The API's URL, content, and listing endpoints allow anonymous HTTP requests,
-but anonymous access is **not automatically granted**. The Project must have
-an enabled, published Storage Security Rules revision that grants the relevant
-`get` or `list` operation with `principal: "public"`.
-
-For a public object, avoid selecting the User JWT mode:
+## Deletion
 
 ```dart
-final publicUri = await storage.getDownloadUrl(
-  fileId: publicFileId,
-  authenticated: false,
-);
-
-final publicBytes = await storage.downloadFile(
-  fileId: publicFileId,
-  authenticated: false,
-);
+await media.deleteMedia(mediaId: mediaAssetId);
 ```
 
-For private objects and authenticated-owner rules, leave `authenticated` at
-its default `true`. In either case the server re-evaluates Storage Security
-Rules when content is requested. A URL is not a bypass around those rules.
+Deleting the MediaAsset is separate from detaching it from a resource. The
+backend rejects deletion when protected resource references remain. Remove the
+reference through the owning module first. Deletion removes the original and
+generated objects; provider cleanup is server-managed. Never delete a physical
+object or manufacture a storage key from the client.
 
-## Delete
+## API surface
 
-```dart
-await storage.delete(fileId: storedFile.id);
-```
+| SDK method | Backend route |
+|---|---|
+| `uploadFile`, `uploadBytes` | `POST /api/sdk/media/upload` |
+| `listMedia` | `GET /api/sdk/media` |
+| `getMedia` | `GET /api/sdk/media/{mediaId}` |
+| `changeVisibility` | `PATCH /api/sdk/media/{mediaId}/visibility` |
+| `createDeliveryLink` | `GET /api/sdk/media/{mediaId}/delivery-link` |
+| `downloadBytes`, `openRead` | Delivery URL returned by `delivery-link` |
+| `deleteMedia` | `DELETE /api/sdk/media/{mediaId}` |
 
-Deletion always uses the Application User JWT and is authorized by the
-Storage `delete` operation. The backend also blocks deletion while a stored
-file is referenced by a Post or Chat attachment. Detach or remove the content
-reference first; do not attempt to bypass that integrity check.
-
-## Security model
-
-- Buckets belong to a **Project**, not to an individual Application.
-- Applications in the same Project share the Project's buckets, subject to
-  the Project's published Storage Security Rules.
-- `get`, `list`, `create`, `update`, and `delete` are separate runtime
-  operations. Policies may also use the supported `read` and `write` aliases.
-- Upload and delete require an active Application User. Public reads/listing
-  are possible only when explicit published rules grant them.
-- Database Rules and Media Rules do not grant Storage access.
-- Storage Rules do not grant access to a Post or MediaAsset by themselves.
-- The SDK never accepts or exposes a `StorageKey` or `StorageProviderKey`.
-
-## Current API contract
-
-| Operation | HTTP endpoint | Authentication behavior |
-|---|---|---|
-| Upload | `POST /api/sdk/storage/upload` | Application User required |
-| Resolve URL | `GET /api/sdk/storage/{fileId}/url` | Anonymous endpoint; Storage `get` policy applies |
-| Read content | `GET /api/sdk/storage/{fileId}/content` | Anonymous endpoint; Storage `get` policy applies |
-| List objects | `GET /api/sdk/storage/buckets/{bucketId}/objects` | Anonymous endpoint; Storage `list` policy applies |
-| Delete | `DELETE /api/sdk/storage/{fileId}` | Application User required |
-
-Upload uses multipart fields:
-
-- `file` — required file part
-- `path` — optional relative directory
-- `bucketId` — optional Project bucket GUID; omitted means default bucket
-
-The upload endpoint in the current Backend Storage V2 source returns the
-`StoredFile` domain entity directly. This SDK intentionally maps only safe
-metadata fields and ignores internal provider/storage keys. **Before production
-release, the API should return a dedicated safe response DTO instead of
-serializing the domain entity**, so internal fields are not sent to clients at
-all. The DTO should contain only `id`, `bucketId`, `path`, `fileName`,
-`contentType`, `size`, `createdAt`, and optionally `hash` and `version`.
-
-## Error handling
-
-Dio failures are mapped to `MebablException`, preserving the HTTP status,
-response data, and request path where available. Common cases include:
-
-- `401` — a User JWT is required or invalid.
-- `403` — Storage Security Rules denied the operation, or the bucket is not
-  available to the caller.
-- `404` — the object or bucket does not exist.
-- `409` — deletion is blocked by a content reference, when the API maps that
-  integrity conflict to Conflict.
-- `413` — upload exceeds the API's 50 MiB request limit.
-
-A missing, unpublished, or disabled Storage policy denies SDK access by
-default. Saving a policy draft does not publish it.
-
-## Important scope boundary
-
-This package is for **runtime object access**. Create/rename/enable/disable
-buckets, edit Storage Security Rules, validate policy definitions, save drafts,
-and publish revisions remain Developer Console operations under Project IAM.
-There is no SDK endpoint in the current API contract to list Project buckets
-or modify Storage policies.
+All library and mutation operations use the Application User JWT. Delivery-link
+requests use the User JWT by default; set `authenticated: false` only when the
+Core client is configured to use a public Application token and the media is
+readable under public rules.

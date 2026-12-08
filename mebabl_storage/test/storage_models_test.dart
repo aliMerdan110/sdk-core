@@ -2,88 +2,96 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mebabl_storage/mebabl_storage.dart';
 
 void main() {
-  group('MebablStoredFile', () {
-    test('parses safe metadata from the current StoredFile response', () {
-      final file = MebablStoredFile.fromJson({
+  group('MebablMediaAsset', () {
+    test('parses the upload response without storage-provider internals', () {
+      final asset = MebablMediaAsset.fromJson({
         'id': '7b59b90e-3b8e-4c3b-b42f-e9d1e06c9124',
-        'projectId': 'e48deac6-3cd4-4d49-9b7b-c7d46c28ea01',
-        'applicationId': 'cc7ba15e-1ef0-4705-a186-e6a22d659140',
-        'bucketId': '3c0a3c6d-9958-44ef-8d48-d4a79d9bc5ba',
-        'userId': '8a7aeedf-fc65-4e15-9d5c-3a6e7fdd2eb5',
-        'path': 'avatars/user-1/avatar.png',
-        'fileName': 'avatar.png',
-        'name': 'avatar',
-        'contentType': 'image/png',
-        'extension': '.png',
-        'size': 1024,
+        'kind': 1,
+        'visibility': 1,
+        'status': 3,
+        'originalFileName': 'product.webp',
+        'originalContentType': 'image/webp',
+        'originalSizeBytes': 4096,
+        'sha256Hash': 'abc123',
+        'createdAt': '2026-12-08T10:00:00Z',
         'storageProviderKey': 'local',
-        'storageKey': 'internal-provider-key',
-        'hash': 'abc123',
-        'version': 1,
-        'createdAt': '2026-11-21T05:00:00Z',
+        'originalStorageKey': 'private/provider/key',
       });
 
-      expect(file.id, '7b59b90e-3b8e-4c3b-b42f-e9d1e06c9124');
-      expect(file.fileName, 'avatar.png');
-      expect(file.name, 'avatar');
-      expect(file.size, 1024);
-      expect(file.contentType, 'image/png');
-      expect(file.hash, 'abc123');
-      expect(file.version, 1);
-      expect(file.createdAt, DateTime.parse('2026-11-21T05:00:00Z'));
+      expect(asset.kind, MebablMediaKind.image);
+      expect(asset.visibility, MebablMediaVisibility.private);
+      expect(asset.status, MebablMediaProcessingStatus.queued);
+      expect(asset.originalFileName, 'product.webp');
+      expect(asset.originalSizeBytes, 4096);
+      expect(asset.isReady, isFalse);
+      expect(asset.variants, isEmpty);
     });
 
-    test('supports PascalCase response fields', () {
-      final file = MebablStoredFile.fromJson({
-        'Id': '7b59b90e-3b8e-4c3b-b42f-e9d1e06c9124',
-        'BucketId': '3c0a3c6d-9958-44ef-8d48-d4a79d9bc5ba',
-        'Path': 'docs/report.pdf',
-        'FileName': 'report.pdf',
-        'ContentType': 'application/pdf',
-        'Size': 256,
+    test('parses the details response and media variants', () {
+      final asset = MebablMediaAsset.fromJson({
+        'id': '7b59b90e-3b8e-4c3b-b42f-e9d1e06c9124',
+        'kind': 'Image',
+        'visibility': 'Public',
+        'status': 'Ready',
+        'originalFileName': 'photo.jpg',
+        'originalContentType': 'image/jpeg',
+        'originalSizeBytes': 8192,
+        'width': 1600,
+        'height': 1200,
+        'durationMilliseconds': null,
+        'processingAttemptCount': 1,
+        'createdAt': '2026-12-08T10:00:00Z',
+        'originalContentUrl': '/api/sdk/media/asset/content',
+        'variants': [
+          {
+            'kind': 11,
+            'contentType': 'image/webp',
+            'extension': 'webp',
+            'sizeBytes': 2048,
+            'width': 800,
+            'height': 600,
+            'contentUrl': '/api/sdk/media/asset/variants/11/content',
+          },
+        ],
       });
 
-      expect(file.fileName, 'report.pdf');
-      expect(file.createdAt, isNull);
+      expect(asset.isReady, isTrue);
+      expect(asset.kind, MebablMediaKind.image);
+      expect(asset.visibility, MebablMediaVisibility.public);
+      expect(asset.variants.single.kind, MebablMediaVariantKind.imageMedium);
+      expect(asset.variants.single.width, 800);
     });
-  });
 
-  group('MebablStorageObjectPage', () {
-    test('parses paged objects', () {
-      final page = MebablStorageObjectPage.fromJson({
+    test('parses a paged media library response', () {
+      final page = MebablMediaAssetPage.fromJson({
         'page': 2,
         'pageSize': 1,
-        'hasMore': true,
+        'totalCount': 3,
+        'totalPages': 3,
         'items': [
           {
             'id': '7b59b90e-3b8e-4c3b-b42f-e9d1e06c9124',
-            'bucketId': '3c0a3c6d-9958-44ef-8d48-d4a79d9bc5ba',
-            'path': 'images/photo.jpg',
-            'fileName': 'photo.jpg',
-            'contentType': 'image/jpeg',
-            'size': 4096,
-            'createdAt': '2026-11-21T05:00:00Z',
-            'contentUrl':
-                '/api/sdk/storage/7b59b90e-3b8e-4c3b-b42f-e9d1e06c9124/content',
+            'kind': 2,
+            'visibility': 1,
+            'status': 5,
+            'originalFileName': 'clip.mp4',
+            'originalContentType': 'video/mp4',
+            'originalSizeBytes': 12000,
+            'createdAt': '2026-12-08T10:00:00Z',
+            'variants': [],
           },
         ],
       });
 
       expect(page.page, 2);
-      expect(page.pageSize, 1);
-      expect(page.hasMore, isTrue);
-      expect(page.items.single.path, 'images/photo.jpg');
-      expect(page.items.single.size, 4096);
+      expect(page.totalCount, 3);
+      expect(page.totalPages, 3);
+      expect(page.items.single.kind, MebablMediaKind.video);
     });
 
-    test('rejects an invalid items collection', () {
+    test('rejects unknown persisted enum values', () {
       expect(
-        () => MebablStorageObjectPage.fromJson({
-          'page': 1,
-          'pageSize': 50,
-          'hasMore': false,
-          'items': {},
-        }),
+        () => MebablMediaProcessingStatus.fromJson(999),
         throwsFormatException,
       );
     });

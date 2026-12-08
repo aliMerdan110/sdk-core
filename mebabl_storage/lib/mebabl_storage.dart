@@ -1,12 +1,13 @@
-/// Project-scoped Storage SDK for Mebabl Platform.
+/// Project-wide Storage and Media SDK for Babilo Platform.
 ///
-/// The package uses the configured Core Dio client and authentication
-/// infrastructure. Runtime access is always decided by published Storage
-/// Security Rules on the server.
+/// Files are uploaded as shared MediaAssets. Resource-specific SDKs own their
+/// attachment links; this package owns media upload, library, delivery and
+/// deletion operations.
 library;
 
-export 'src/models/storage_content_stream.dart';
-export 'src/models/storage_object.dart';
-export 'src/models/storage_object_page.dart';
-export 'src/models/stored_file.dart';
+export 'src/models/media_asset.dart';
+export 'src/models/media_asset_page.dart';
+export 'src/models/media_content_stream.dart';
+export 'src/models/media_delivery_link.dart';
+export 'src/models/media_enums.dart';
 export 'src/services/storage_service.dart';

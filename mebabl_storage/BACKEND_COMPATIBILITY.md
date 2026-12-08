@@ -1,58 +1,34 @@
-# Backend compatibility — Storage V2
+# Backend compatibility — Project Media
 
-This package is aligned with the `Mebabl.Platform.StorageV2` source supplied
-for this task. The runtime endpoints used are:
+This package targets the unified Project Media API in backend phases 43–47.
+It intentionally does not use the legacy `/api/sdk/storage` `StoredFile`
+endpoints.
 
-| SDK method | Backend route | Request/auth |
+| SDK operation | Backend route | Auth / behavior |
 |---|---|---|
-| `uploadFile`, `uploadBytes` | `POST /api/sdk/storage/upload` | multipart `file`, optional `path`, optional `bucketId`; Application User policy |
-| `getDownloadUrl` | `GET /api/sdk/storage/{fileId}/url` | `AllowAnonymous`; evaluator checks Storage `get` |
-| `downloadFile`, `openRead` | `GET /api/sdk/storage/{fileId}/content` | `AllowAnonymous`; evaluator checks Storage `get` |
-| `listObjects` | `GET /api/sdk/storage/buckets/{bucketId}/objects` | `AllowAnonymous`; evaluator checks Storage `list` for the requested prefix and every returned object |
-| `delete` | `DELETE /api/sdk/storage/{fileId}` | Application User policy; evaluator checks Storage `delete` |
+| `uploadFile`, `uploadBytes` | `POST /api/sdk/media/upload` | Application User; multipart fields `file`, `visibility` |
+| `listMedia` | `GET /api/sdk/media` | Application User; page, pageSize, kind, status, visibility |
+| `getMedia` | `GET /api/sdk/media/{mediaId}` | Application User |
+| `changeVisibility` | `PATCH /api/sdk/media/{mediaId}/visibility` | Application User; JSON enum value |
+| `createDeliveryLink` | `GET /api/sdk/media/{mediaId}/delivery-link` | User or valid public Application token; optional variantKind |
+| content delivery | `GET /api/sdk/media/{mediaId}/content` and variant/HLS routes | Anonymous delivery with short-lived server ticket |
+| `deleteMedia` | `DELETE /api/sdk/media/{mediaId}` | Application User; conflicts while protected references remain |
 
-Contract details confirmed in the supplied backend source:
+## Lifecycle contract
 
-- Upload maximum is 50 MiB.
-- Omitted `bucketId` resolves the active Project default bucket.
-- The upload `path` is a relative directory; the backend appends `fileName`.
-- Listing uses page numbers and page sizes from 1 to 100 and returns
-  `items`, `page`, `pageSize`, and `hasMore`.
-- A listed item contains `id`, `bucketId`, `path`, `fileName`, `contentType`,
-  `size`, `createdAt`, and `contentUrl`.
-- The content endpoint enables HTTP range processing.
-- Deletion is blocked while a stored file remains referenced by Post or Chat
-  attachment rows.
-- Bucket administration and Storage Rules management are Developer Console
-  operations, not SDK runtime endpoints.
+- The backend selects the active Project default bucket.
+- The backend generates the canonical Project storage namespace and opaque keys.
+- The asset upload response contains safe metadata only; the SDK does not consume
+  provider keys or storage keys.
+- Media processing is asynchronous. `Queued`, `Processing`, `Ready`, `Failed`,
+  and `Rejected` are represented as stable enum values.
+- Originals and generated variants share one `MediaAsset` identity.
+- Modules attach an asset by `mediaAssetId`; a resource detach does not mean
+  deleting the shared asset. Resource-specific detach/restore APIs are owned by
+  the Commerce, Social, Profile, and Chat SDK integration steps.
+- The SDK does not expose Project Console administration or cleanup scheduling.
+- The SDK obtains delivery URLs from the backend. Tickets are time-limited and
+  the CDN/API delivery host is fetched without forwarding Core authorization headers.
 
-## Backend change recommended before production
-
-The current `POST /api/sdk/storage/upload` action returns the `StoredFile`
-domain entity directly. The entity includes internal `StorageProviderKey` and
-`StorageKey` properties. The SDK model ignores those properties, but the HTTP
-response still serializes them. Update the API to return a dedicated response
-DTO containing only safe metadata. The recommended DTO fields are:
-
-- `id`
-- `bucketId`
-- `path`
-- `fileName`
-- `contentType`
-- `size`
-- `createdAt`
-- optionally `hash` and `version`
-
-This package remains tolerant of the current entity-shaped response and the
-recommended DTO as long as those public fields retain their names.
-
-## Content type validation note
-
-The Storage upload handler currently validates the syntax of the multipart
-`ContentType`, then passes that declared type into Storage Rules. It does not
-inspect file signatures in the code supplied for this task. Therefore
-`contentTypes` constraints currently filter the client-declared MIME type, not
-a cryptographically or structurally verified file format. Treat MIME rules as
-a policy filter, not a malware or file-format validation boundary. For
-production, add server-side signature/type detection (and malware scanning if
-needed) before treating a file as a trusted image, video, archive, or document.
+The backend enforces media-kind limits and inspects content signatures. Client
+validation is only an early guard and is not an authorization or trust boundary.
