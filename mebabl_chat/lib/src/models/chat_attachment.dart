@@ -1,8 +1,11 @@
+import 'dart:convert';
+
 import 'json_helpers.dart';
 
+/// A chat attachment referencing one shared Project MediaAsset.
 class MebablChatAttachment {
   final String id;
-  final String storedFileId;
+  final String mediaAssetId;
   final String kind;
   final String? caption;
   final String? fileName;
@@ -10,12 +13,11 @@ class MebablChatAttachment {
   final int? sizeBytes;
   final int? durationMilliseconds;
   final List<double> waveform;
-  final String? contentUrl;
   final DateTime? createdAtUtc;
 
   const MebablChatAttachment({
     required this.id,
-    required this.storedFileId,
+    required this.mediaAssetId,
     required this.kind,
     this.caption,
     this.fileName,
@@ -23,7 +25,6 @@ class MebablChatAttachment {
     this.sizeBytes,
     this.durationMilliseconds,
     this.waveform = const [],
-    this.contentUrl,
     this.createdAtUtc,
   });
 
@@ -31,30 +32,42 @@ class MebablChatAttachment {
     final rawWaveform = json['waveform'] ?? json['waveformJson'];
     List<double> points = const [];
     if (rawWaveform is List) {
-      points = rawWaveform.whereType<num>().map((v) => v.toDouble()).toList(growable: false);
+      points = rawWaveform
+          .whereType<num>()
+          .map((value) => value.toDouble())
+          .toList(growable: false);
+    } else if (rawWaveform is String && rawWaveform.trim().isNotEmpty) {
+      final decoded = jsonDecode(rawWaveform);
+      if (decoded is! List) {
+        throw const FormatException('The attachment waveform is invalid.');
+      }
+      points = decoded
+          .whereType<num>()
+          .map((value) => value.toDouble())
+          .toList(growable: false);
     }
+
     return MebablChatAttachment(
-      id: optionalString(json, 'id') ?? optionalString(json, 'attachmentId') ?? '',
-      storedFileId: requiredString(json, 'storedFileId'),
+      id: requiredString(json, 'id'),
+      mediaAssetId: requiredString(json, 'mediaAssetId'),
       kind: optionalString(json, 'kind') ?? 'file',
       caption: optionalString(json, 'caption'),
       fileName: optionalString(json, 'fileName') ?? optionalString(json, 'name'),
       contentType: optionalString(json, 'contentType'),
-      sizeBytes: (json['sizeBytes'] ?? json['fileSizeBytes']) == null
+      sizeBytes: (json['sizeBytes'] ?? json['size']) == null
           ? null
-          : intValue(json['sizeBytes'] ?? json['fileSizeBytes']),
+          : intValue(json['sizeBytes'] ?? json['size']),
       durationMilliseconds: json['durationMilliseconds'] == null
           ? null
           : intValue(json['durationMilliseconds']),
       waveform: points,
-      contentUrl: optionalString(json, 'contentUrl') ?? optionalString(json, 'url'),
       createdAtUtc: optionalDateTime(json['createdAtUtc'] ?? json['createdAt']),
     );
   }
 
   Map<String, dynamic> toJson() => {
         'id': id,
-        'storedFileId': storedFileId,
+        'mediaAssetId': mediaAssetId,
         'kind': kind,
         'caption': caption,
         'fileName': fileName,
@@ -62,7 +75,6 @@ class MebablChatAttachment {
         'sizeBytes': sizeBytes,
         'durationMilliseconds': durationMilliseconds,
         'waveform': waveform,
-        'contentUrl': contentUrl,
         'createdAtUtc': createdAtUtc?.toIso8601String(),
       };
 }

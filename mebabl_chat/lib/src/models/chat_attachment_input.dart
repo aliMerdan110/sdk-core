@@ -1,13 +1,13 @@
-/// A reference to an already uploaded Storage/Media file.
+/// A reference to an already uploaded, ready Project MediaAsset.
 class MebablChatAttachmentInput {
-  final String storedFileId;
+  final String mediaAssetId;
   final String kind;
   final String? caption;
   final int? durationMilliseconds;
   final List<double> waveform;
 
   const MebablChatAttachmentInput({
-    required this.storedFileId,
+    required this.mediaAssetId,
     this.kind = 'file',
     this.caption,
     this.durationMilliseconds,
@@ -15,11 +15,14 @@ class MebablChatAttachmentInput {
   });
 
   Map<String, dynamic> toJson() => {
-        'storedFileId': storedFileId,
+        'mediaAssetId': mediaAssetId,
         'kind': kind,
         if (caption != null) 'caption': caption,
         if (durationMilliseconds != null)
           'durationMilliseconds': durationMilliseconds,
-        if (waveform.isNotEmpty) 'waveform': waveform,
+        if (waveform.isNotEmpty) 'waveformJson': _encodeWaveform(waveform),
       };
+
+  static String _encodeWaveform(List<double> values) =>
+      '[${values.map((value) => value.toString()).join(',')}]';
 }

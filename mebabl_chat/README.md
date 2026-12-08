@@ -1,42 +1,44 @@
 # mebabl_chat
 
-Typed Flutter SDK for the current Mebabl Chat API. It uses the shared
-`mebabl_core` HTTP client and the authenticated Application User JWT.
+Flutter SDK for project-scoped conversations and realtime messaging. Chat uses
+the authenticated Application User session from the shared `MebablCore` and
+stores attachment references to the unified Project Media service.
 
 ## Requirements
 
-- Dart `>=3.8.1`
+- Dart `>=3.8.1 <4.0.0`
 - Flutter `>=3.32.0`
-- `mebabl_core ^1.2.0`
-- An authenticated Application User session initialized by `mebabl_auth`.
+- `mebabl_core: ^1.4.0`
+- `mebabl_storage: ^2.0.1`
 
-## Installation in a local SDK workspace
-
-Add the package as a path dependency, using the path where you extracted this
-folder:
+## Installation
 
 ```yaml
 dependencies:
-  mebabl_chat:
-    path: <path-to-mebabl_chat>
+  mebabl_chat: ^2.0.0
+  mebabl_storage: ^2.0.1
 ```
 
-Keep the application's existing `mebabl_core`, `mebabl_auth`, and
-`mebabl_social` dependencies; this package shares their initialized Core
-instance and does not create another token store.
+For a local SDK workspace, use path dependencies for `mebabl_core`,
+`mebabl_storage`, and `mebabl_chat`.
 
 ## Initialize
 
+Create one Storage service and share it with Chat and other SDK modules:
+
 ```dart
-final chat = MebablChatService(core: core);
+final media = MebablStorageService(core: core);
+final chat = MebablChatService(core: core, mediaService: media);
+
 final realtime = MebablChatRealtimeClient(
   core: core,
   getAccessToken: () => core.tokenStorage.getAccessToken(),
 );
-
-await realtime.connect();
-await realtime.joinConversation(conversationId);
 ```
+
+The application owns the shared `media` service and disposes it when the
+application shuts down. If Chat creates its own Storage service, call
+`chat.dispose()` to release its delivery client.
 
 ## Send messages
 
@@ -46,17 +48,68 @@ final sent = await chat.sendMessage(
   content: 'Hello',
 );
 
-final reply = await chat.sendMessage(
+await chat.sendMessage(
   conversationId: conversationId,
   content: 'Reply',
   replyToMessageId: sent.id,
 );
 ```
 
-The SDK creates a `clientMessageId` for idempotent send behavior. For queued
-messages, persist and reuse the same ID when retrying. The backend derives
-`ThreadRootMessageId` from `ReplyToMessageId`; callers must not supply a
-separate thread root.
+The SDK creates a `clientMessageId` for idempotent send behavior. Persist and
+reuse the same ID when retrying queued messages. The backend derives the thread
+root from `replyToMessageId`.
+
+## Attach media
+
+Upload and attach a local file through one operation:
+
+```dart
+final attachment = await chat.uploadAndAttachFile(
+  messageId: messageId,
+  filePath: pickedFile.path,
+  kind: 'image',
+);
+```
+
+For files already uploaded through the shared Storage SDK, attach the returned
+MediaAsset ID directly:
+
+```dart
+await chat.attachFileToMessage(
+  messageId: messageId,
+  mediaAssetId: mediaAsset.id,
+  kind: 'image',
+);
+```
+
+The helper waits for server-side processing before attaching. To display an
+attachment, request a short-lived delivery URL:
+
+```dart
+final delivery = await chat.createAttachmentDeliveryLink(
+  attachment: attachment,
+);
+final imageUrl = delivery.url;
+```
+
+Do not persist or log delivery URLs. Request a fresh link when needed.
+
+Remove an attachment with `deleteMessageAttachment`. This removes the Chat
+reference only; it does not delete a shared MediaAsset. Delete the MediaAsset
+through `mebabl_storage` only after no resource references remain.
+
+## Voice messages
+
+```dart
+final voiceMessage = await chat.uploadAndSendVoiceMessage(
+  conversationId: conversationId,
+  filePath: recordingPath,
+  durationMilliseconds: duration.inMilliseconds,
+);
+```
+
+The backend validates the audio format, duration, ownership, readiness, and
+Project scope. It creates the voice message and attachment atomically.
 
 ## Share a Content post in Chat
 
@@ -67,29 +120,13 @@ await chat.sendPostShare(
 );
 ```
 
-This sends a `post_share` message with a versioned `postId` reference. The
-recipient loads the current post via Content API with their own permission.
-The backend validation patch included in the integration ZIP is required to
-validate the reference before message persistence.
+The recipient loads the post through Content API with their own permissions.
 
 ## Realtime
 
-The current backend hub is `/hubs/realtime`. The client joins conversation
-groups with `JoinConversation`, leaves with `LeaveConversation`, and sends
-typing indicators through `StartTyping`/`StopTyping`. It listens to named
-backend events such as `messageReceived`, `messageUpdated`, `reactionAdded`,
-`conversationRead`, and `userTyping`.
+The current backend hub is `/hubs/realtime`. Join conversation groups with
+`JoinConversation`, leave with `LeaveConversation`, and send typing indicators
+through `StartTyping` and `StopTyping`. Use the REST sync endpoint after
+reconnect to recover missed events.
 
-Use the REST sync endpoint after reconnect to recover events missed while
-offline. `getConversation()` returns `lastEventSequence`; initialize the sync
-cursor from that value. The realtime client emits a local
-`connectionReconnected` event after it rejoins conversation groups. SignalR
-notifications alone are not a durable message store.
-
-## Files and voice messages
-
-Upload the file to the application's Storage service first. Then use the
-returned `StoredFileId` with `attachFileToMessage` or `sendVoiceMessage`.
-Never pass a device file path as a StoredFile ID.
-
-See `BACKEND_COMPATIBILITY.md` for the exact API and realtime contract.
+See `BACKEND_COMPATIBILITY.md` for the API contracts.

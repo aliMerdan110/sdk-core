@@ -267,4 +267,55 @@ void main() {
       expect(event.data['id'], 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
     });
   });
+
+  group('Project Media attachment contract', () {
+    test('parses a chat attachment from the current backend DTO', () {
+      final attachment = MebablChatAttachment.fromJson({
+        'id': 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        'messageId': 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        'mediaAssetId': 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+        'caption': 'Product photo',
+        'kind': 'image',
+        'contentType': 'image/webp',
+        'fileName': 'product.webp',
+        'size': 2048,
+        'durationMilliseconds': null,
+        'waveformJson': null,
+        'createdAt': '2026-12-08T10:00:00Z',
+      });
+
+      expect(
+        attachment.mediaAssetId,
+        'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      );
+      expect(attachment.fileName, 'product.webp');
+      expect(attachment.sizeBytes, 2048);
+      expect(attachment.createdAtUtc?.isUtc, isTrue);
+    });
+
+    test('parses voice waveform JSON returned as a string', () {
+      final attachment = MebablChatAttachment.fromJson({
+        'id': 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        'mediaAssetId': 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+        'kind': 'voice',
+        'waveformJson': '[0.1,0.5,0.9]',
+      });
+
+      expect(attachment.waveform, [0.1, 0.5, 0.9]);
+    });
+
+    test('serializes new attachment inputs using MediaAssetId only', () {
+      const input = MebablChatAttachmentInput(
+        mediaAssetId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+        kind: 'image',
+        caption: 'Product photo',
+      );
+
+      final json = input.toJson();
+
+      expect(json['mediaAssetId'], input.mediaAssetId);
+      expect(json.containsKey('storedFileId'), isFalse);
+    });
+  });
+
 }

@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
 import 'package:dio/dio.dart';
 import 'package:mebabl_core/mebabl_core.dart';
+import 'package:mebabl_storage/mebabl_storage.dart';
 
 import 'models/chat_attachment.dart';
 import 'models/chat_attachment_input.dart';
@@ -38,11 +40,15 @@ class MebablChatService {
 
   final MebablCore core;
   final String basePath;
+  final MebablStorageService mediaService;
+  final bool _ownsMediaService;
 
   MebablChatService({
     required this.core,
+    MebablStorageService? mediaService,
     this.basePath = defaultBasePath,
-  }) {
+  })  : mediaService = mediaService ?? MebablStorageService(core: core),
+        _ownsMediaService = mediaService == null {
     if (basePath.trim().isEmpty || !basePath.startsWith('/')) {
       throw ArgumentError.value(
         basePath,
@@ -50,6 +56,12 @@ class MebablChatService {
         'basePath must be a non-empty absolute API path.',
       );
     }
+  }
+
+  /// Releases only a Media service created internally by this Chat service.
+  /// Injected shared Media services remain owned by the application.
+  void dispose() {
+    if (_ownsMediaService) mediaService.dispose();
   }
 
   /// The backend is offset/limit based and returns a plain JSON array.
@@ -318,7 +330,7 @@ class MebablChatService {
       '$basePath/conversations/$id/messages/page',
       queryParameters: {
         'limit': limit,
-        if (beforeSequence != null) 'beforeSequence': beforeSequence,
+        'beforeSequence': ?beforeSequence,
       },
       authMode: MebablAuthMode.user,
       cancelToken: cancelToken,
@@ -361,7 +373,7 @@ class MebablChatService {
       '$basePath/messages/$id/thread',
       queryParameters: {
         'limit': limit,
-        if (beforeSequence != null) 'beforeSequence': beforeSequence,
+        'beforeSequence': ?beforeSequence,
       },
       authMode: MebablAuthMode.user,
       cancelToken: cancelToken,
@@ -396,7 +408,7 @@ class MebablChatService {
         if (senderId != null) 'senderId': _requireGuid(senderId, 'senderId'),
         if (messageType != null && messageType.trim().isNotEmpty)
           'messageType': messageType.trim(),
-        if (beforeSequence != null) 'beforeSequence': beforeSequence,
+        'beforeSequence': ?beforeSequence,
       },
       authMode: MebablAuthMode.user,
       cancelToken: cancelToken,
@@ -436,6 +448,9 @@ class MebablChatService {
     if (attachmentList.length > maximumAttachmentsPerMessage) {
       throw ArgumentError.value(attachments, 'attachments', 'Too many attachments.');
     }
+    for (final attachment in attachmentList) {
+      _validateAttachmentInput(attachment);
+    }
     final messageKey = clientMessageId == null || clientMessageId.trim().isEmpty
         ? createClientMessageId()
         : _requireGuid(clientMessageId, 'clientMessageId');
@@ -458,20 +473,28 @@ class MebablChatService {
       _unwrapObject(response.data, const ['message', 'data']),
     );
 
-    for (final attachment in attachmentList) {
-      _validateAttachmentInput(attachment);
-      await attachFileToMessage(
-        messageId: message.id,
-        storedFileId: attachment.storedFileId,
-        kind: attachment.kind,
-        caption: attachment.caption,
-        durationMilliseconds: attachment.durationMilliseconds,
-        waveform: attachment.waveform,
-        cancelToken: cancelToken,
-      );
-    }
-
     if (attachmentList.isNotEmpty) {
+      try {
+        for (final attachment in attachmentList) {
+          await attachFileToMessage(
+            messageId: message.id,
+            mediaAssetId: attachment.mediaAssetId,
+            kind: attachment.kind,
+            caption: attachment.caption,
+            durationMilliseconds: attachment.durationMilliseconds,
+            waveform: attachment.waveform,
+            cancelToken: cancelToken,
+          );
+        }
+      } catch (error, stackTrace) {
+        try {
+          await deleteMessage(messageId: message.id);
+        } catch (_) {
+          // Preserve the attachment failure; the server remains authoritative
+          // if deletion is disallowed by the conversation's retention policy.
+        }
+        Error.throwWithStackTrace(error, stackTrace);
+      }
       final loaded = await getMessageAttachments(
         messageId: message.id,
         cancelToken: cancelToken,
@@ -503,7 +526,7 @@ class MebablChatService {
 
   Future<MebablChatMessage> sendVoiceMessage({
     required String conversationId,
-    required String storedFileId,
+    required String mediaAssetId,
     required int durationMilliseconds,
     Iterable<double> waveform = const [],
     String? clientMessageId,
@@ -511,23 +534,23 @@ class MebablChatService {
     CancelToken? cancelToken,
   }) async {
     final conversation = _requireGuid(conversationId, 'conversationId');
-    final fileId = _requireGuid(storedFileId, 'storedFileId');
+    final mediaId = _requireGuid(mediaAssetId, 'mediaAssetId');
     if (durationMilliseconds <= 0) {
       throw ArgumentError.value(durationMilliseconds, 'durationMilliseconds');
     }
     final points = waveform.toList(growable: false);
-    if (points.length > 256 || points.any((v) => !v.isFinite || v < 0 || v > 1)) {
+    if (points.length > 128 || points.any((v) => !v.isFinite || v < 0 || v > 1)) {
       throw ArgumentError.value(waveform, 'waveform', 'Invalid normalized waveform.');
     }
     final messageKey = clientMessageId == null || clientMessageId.trim().isEmpty
         ? createClientMessageId()
         : _requireGuid(clientMessageId, 'clientMessageId');
-    final normalizedCaption = _normalizeOptionalText(caption, maximumLength: maximumTextLength);
+    final normalizedCaption = _normalizeOptionalText(caption, maximumLength: 500);
 
     final response = await core.http.post<Object>(
       '$basePath/conversations/$conversation/voice-messages',
       data: {
-        'storedFileId': fileId,
+        'mediaAssetId': mediaId,
         'durationMilliseconds': durationMilliseconds,
         'caption': normalizedCaption,
         'waveformJson': points.isEmpty ? null : jsonEncode(points),
@@ -536,8 +559,27 @@ class MebablChatService {
       authMode: MebablAuthMode.user,
       cancelToken: cancelToken,
     );
-    return MebablChatMessage.fromJson(
-      _unwrapObject(response.data, const ['message', 'data']),
+    final result = _unwrapObject(response.data, const ['message', 'data']);
+    final attachment = MebablChatAttachment(
+      id: requiredString(result, 'attachmentId'),
+      mediaAssetId: requiredString(result, 'mediaAssetId'),
+      kind: 'voice',
+      caption: optionalString(result, 'caption'),
+      durationMilliseconds: intValue(result['durationMilliseconds']),
+      waveform: points,
+    );
+
+    return MebablChatMessage(
+      id: requiredString(result, 'messageId'),
+      conversationId: requiredString(result, 'conversationId'),
+      senderId: requiredString(result, 'senderId'),
+      clientMessageId: optionalString(result, 'clientMessageId'),
+      sequence: intValue(result['sequence']),
+      type: 'voice',
+      content: optionalString(result, 'caption') ?? '',
+      createdAtUtc: DateTime.now().toUtc(),
+      expiresAtUtc: optionalDateTime(result['expiresAtUtc']),
+      attachments: [attachment],
     );
   }
 
@@ -854,7 +896,7 @@ class MebablChatService {
 
   Future<void> attachFileToMessage({
     required String messageId,
-    required String storedFileId,
+    required String mediaAssetId,
     String kind = 'file',
     String? caption,
     int? durationMilliseconds,
@@ -862,22 +904,32 @@ class MebablChatService {
     CancelToken? cancelToken,
   }) async {
     final message = _requireGuid(messageId, 'messageId');
-    final file = _requireGuid(storedFileId, 'storedFileId');
-    final normalizedKind = kind.trim();
-    if (normalizedKind.isEmpty || normalizedKind.length > 20) {
-      throw ArgumentError.value(kind, 'kind', 'Invalid attachment kind.');
+    final mediaId = _requireGuid(mediaAssetId, 'mediaAssetId');
+    final normalizedKind = kind.trim().toLowerCase();
+    if (!const {'file', 'image', 'video', 'audio'}.contains(normalizedKind)) {
+      throw ArgumentError.value(
+        kind,
+        'kind',
+        'Attachment kind must be file, image, video, or audio.',
+      );
     }
-    if (durationMilliseconds != null && durationMilliseconds <= 0) {
+    if (durationMilliseconds != null &&
+        (durationMilliseconds <= 0 ||
+         durationMilliseconds > 600000 ||
+         (normalizedKind != 'audio' && normalizedKind != 'video'))) {
       throw ArgumentError.value(durationMilliseconds, 'durationMilliseconds');
     }
     final points = waveform.toList(growable: false);
-    if (points.length > 256 || points.any((v) => !v.isFinite || v < 0 || v > 1)) {
+    if (points.isNotEmpty && normalizedKind != 'audio' && normalizedKind != 'video') {
+      throw ArgumentError.value(waveform, 'waveform');
+    }
+    if (points.length > 128 || points.any((v) => !v.isFinite || v < 0 || v > 1)) {
       throw ArgumentError.value(waveform, 'waveform');
     }
     await core.http.post<void>(
       '$basePath/messages/$message/attachments',
       data: {
-        'storedFileId': file,
+        'mediaAssetId': mediaId,
         'kind': normalizedKind,
         'caption': _normalizeOptionalText(caption, maximumLength: 500),
         'durationMilliseconds': durationMilliseconds,
@@ -886,6 +938,210 @@ class MebablChatService {
       authMode: MebablAuthMode.user,
       cancelToken: cancelToken,
     );
+  }
+
+  /// Issues a short-lived Project Media delivery link after the backend
+  /// authorizes the current user against the chat attachment reference.
+  Future<MebablMediaDeliveryLink> createAttachmentDeliveryLink({
+    required MebablChatAttachment attachment,
+    MebablMediaVariantKind? variantKind,
+    CancelToken? cancelToken,
+  }) {
+    return mediaService.createDeliveryLink(
+      mediaId: _requireGuid(attachment.mediaAssetId, 'attachment.mediaAssetId'),
+      variantKind: variantKind,
+      cancelToken: cancelToken,
+    );
+  }
+
+  /// Uploads a local file through Project Media, waits for processing, then
+  /// attaches the resulting MediaAsset to the message.
+  Future<MebablChatAttachment> uploadAndAttachFile({
+    required String messageId,
+    required String filePath,
+    String? fileName,
+    String kind = 'file',
+    String? caption,
+    int? durationMilliseconds,
+    Iterable<double> waveform = const [],
+    Duration processingTimeout = const Duration(minutes: 3),
+    Duration pollInterval = const Duration(seconds: 2),
+    MebablStorageUploadProgressCallback? onSendProgress,
+    CancelToken? cancelToken,
+  }) async {
+    final uploaded = await mediaService.uploadFile(
+      filePath: filePath,
+      visibility: MebablMediaVisibility.private,
+      fileName: fileName,
+      onSendProgress: onSendProgress,
+      cancelToken: cancelToken,
+    );
+    try {
+      final ready = await waitForMediaReady(
+        uploaded.id,
+        timeout: processingTimeout,
+        pollInterval: pollInterval,
+        cancelToken: cancelToken,
+      );
+      await attachFileToMessage(
+        messageId: messageId,
+        mediaAssetId: ready.id,
+        kind: kind,
+        caption: caption,
+        durationMilliseconds: durationMilliseconds,
+        waveform: waveform,
+        cancelToken: cancelToken,
+      );
+      final attachments = await getMessageAttachments(
+        messageId: messageId,
+        cancelToken: cancelToken,
+      );
+      return attachments.firstWhere(
+        (item) => item.mediaAssetId == ready.id,
+        orElse: () => throw StateError('The chat attachment was not returned by the server.'),
+      );
+    } catch (_) {
+      await _tryDeleteUnreferencedMedia(uploaded.id);
+      rethrow;
+    }
+  }
+
+  /// Uploads an in-memory file through Project Media and attaches it to a message.
+  Future<MebablChatAttachment> uploadAndAttachBytes({
+    required String messageId,
+    required List<int> bytes,
+    required String fileName,
+    String kind = 'file',
+    String? contentType,
+    String? caption,
+    int? durationMilliseconds,
+    Iterable<double> waveform = const [],
+    Duration processingTimeout = const Duration(minutes: 3),
+    Duration pollInterval = const Duration(seconds: 2),
+    MebablStorageUploadProgressCallback? onSendProgress,
+    CancelToken? cancelToken,
+  }) async {
+    final uploaded = await mediaService.uploadBytes(
+      bytes: bytes,
+      fileName: fileName,
+      contentType: contentType,
+      visibility: MebablMediaVisibility.private,
+      onSendProgress: onSendProgress,
+      cancelToken: cancelToken,
+    );
+    try {
+      final ready = await waitForMediaReady(
+        uploaded.id,
+        timeout: processingTimeout,
+        pollInterval: pollInterval,
+        cancelToken: cancelToken,
+      );
+      await attachFileToMessage(
+        messageId: messageId,
+        mediaAssetId: ready.id,
+        kind: kind,
+        caption: caption,
+        durationMilliseconds: durationMilliseconds,
+        waveform: waveform,
+        cancelToken: cancelToken,
+      );
+      final attachments = await getMessageAttachments(
+        messageId: messageId,
+        cancelToken: cancelToken,
+      );
+      return attachments.firstWhere(
+        (item) => item.mediaAssetId == ready.id,
+        orElse: () => throw StateError('The chat attachment was not returned by the server.'),
+      );
+    } catch (_) {
+      await _tryDeleteUnreferencedMedia(uploaded.id);
+      rethrow;
+    }
+  }
+
+  /// Uploads a voice recording and creates a voice message using its ready
+  /// Project MediaAsset. The backend validates the recorded audio and duration.
+  Future<MebablChatMessage> uploadAndSendVoiceMessage({
+    required String conversationId,
+    required String filePath,
+    required int durationMilliseconds,
+    String? fileName,
+    String? caption,
+    Iterable<double> waveform = const [],
+    Duration processingTimeout = const Duration(minutes: 3),
+    Duration pollInterval = const Duration(seconds: 2),
+    MebablStorageUploadProgressCallback? onSendProgress,
+    CancelToken? cancelToken,
+  }) async {
+    final uploaded = await mediaService.uploadFile(
+      filePath: filePath,
+      fileName: fileName,
+      visibility: MebablMediaVisibility.private,
+      onSendProgress: onSendProgress,
+      cancelToken: cancelToken,
+    );
+    try {
+      final ready = await waitForMediaReady(
+        uploaded.id,
+        timeout: processingTimeout,
+        pollInterval: pollInterval,
+        cancelToken: cancelToken,
+      );
+      if (ready.kind != MebablMediaKind.audio) {
+        throw ArgumentError('A voice message requires an audio MediaAsset.');
+      }
+      return await sendVoiceMessage(
+        conversationId: conversationId,
+        mediaAssetId: ready.id,
+        durationMilliseconds: durationMilliseconds,
+        caption: caption,
+        waveform: waveform,
+        cancelToken: cancelToken,
+      );
+    } catch (_) {
+      await _tryDeleteUnreferencedMedia(uploaded.id);
+      rethrow;
+    }
+  }
+
+  /// Waits for server-side Media processing. Failed and rejected assets are
+  /// surfaced immediately instead of being attached in an unusable state.
+  Future<MebablMediaAsset> waitForMediaReady(
+    String mediaAssetId, {
+    Duration timeout = const Duration(minutes: 3),
+    Duration pollInterval = const Duration(seconds: 2),
+    CancelToken? cancelToken,
+  }) async {
+    if (timeout <= Duration.zero || pollInterval <= Duration.zero) {
+      throw ArgumentError('Media processing timeout and poll interval must be positive.');
+    }
+    final id = _requireGuid(mediaAssetId, 'mediaAssetId');
+    final stopwatch = Stopwatch()..start();
+    while (true) {
+      final asset = await mediaService.getMedia(
+        mediaId: id,
+        cancelToken: cancelToken,
+      );
+      if (asset.status == MebablMediaProcessingStatus.ready) return asset;
+      if (asset.status == MebablMediaProcessingStatus.failed ||
+          asset.status == MebablMediaProcessingStatus.rejected ||
+          asset.status == MebablMediaProcessingStatus.deletionPending) {
+        throw StateError(asset.failureMessage ?? 'Media processing did not complete.');
+      }
+      if (stopwatch.elapsed >= timeout) {
+        throw TimeoutException('Media processing did not finish before the timeout.');
+      }
+      await Future<void>.delayed(pollInterval);
+    }
+  }
+
+  Future<void> _tryDeleteUnreferencedMedia(String mediaAssetId) async {
+    try {
+      await mediaService.deleteMedia(mediaId: mediaAssetId);
+    } catch (_) {
+      // The server may have committed the attachment before a network failure.
+      // In that case the reference guard correctly prevents physical deletion.
+    }
   }
 
   Future<List<MebablChatAttachment>> getMessageAttachments({
@@ -967,7 +1223,7 @@ class MebablChatService {
         'shareReadReceipts': shareReadReceipts,
         'shareTypingStatus': shareTypingStatus,
         'shareOnlineStatus': shareOnlineStatus,
-        if (shareLastSeenStatus != null) 'shareLastSeenStatus': shareLastSeenStatus,
+        'shareLastSeenStatus': ?shareLastSeenStatus,
       },
       authMode: MebablAuthMode.user,
       cancelToken: cancelToken,
@@ -985,14 +1241,26 @@ class MebablChatService {
   }
 
   void _validateAttachmentInput(MebablChatAttachmentInput attachment) {
-    final kind = attachment.kind.trim();
-    if (kind.isEmpty || kind.length > 20) {
-      throw ArgumentError.value(attachment.kind, 'kind', 'Invalid attachment kind.');
+    _requireGuid(attachment.mediaAssetId, 'mediaAssetId');
+    final kind = attachment.kind.trim().toLowerCase();
+    if (!const {'file', 'image', 'video', 'audio'}.contains(kind)) {
+      throw ArgumentError.value(
+        attachment.kind,
+        'kind',
+        'Attachment kind must be file, image, video, or audio.',
+      );
     }
-    if (attachment.durationMilliseconds != null && attachment.durationMilliseconds! <= 0) {
+    if (attachment.durationMilliseconds != null &&
+        (attachment.durationMilliseconds! <= 0 ||
+         attachment.durationMilliseconds! > 600000 ||
+         (kind != 'audio' && kind != 'video'))) {
       throw ArgumentError.value(attachment.durationMilliseconds, 'durationMilliseconds');
     }
-    if (attachment.waveform.length > 256 ||
+    if (attachment.waveform.isNotEmpty &&
+        (kind != 'audio' && kind != 'video')) {
+      throw ArgumentError.value(attachment.waveform, 'waveform');
+    }
+    if (attachment.waveform.length > 128 ||
         attachment.waveform.any((sample) => !sample.isFinite || sample < 0 || sample > 1)) {
       throw ArgumentError.value(attachment.waveform, 'waveform');
     }
