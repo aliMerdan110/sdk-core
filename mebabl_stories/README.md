@@ -1,14 +1,15 @@
 # mebabl_stories
 
-Flutter SDK for Project-scoped ephemeral Stories. Stories reference the same
-Project MediaAssets used by Content, Commerce, Profiles, and Chat.
+Flutter SDK for Project-scoped ephemeral Stories. Stories, views, and reactions
+belong to a Project and canonical Account, while media is stored as a shared
+Project MediaAsset used by Content, Commerce, Profiles, Chat, and other modules.
 
 ## Requirements
 
-- Dart `>=3.8.1 <4.0.0`
-- Flutter `>=3.32.0`
-- `mebabl_core: ^1.4.0`
-- `mebabl_storage: ^2.0.1`
+- Dart `>=3.9.2 <4.0.0`
+- Flutter `>=3.35.0`
+- `mebabl_core: ^1.6.1`
+- `mebabl_storage: ^2.2.0`
 
 ## Initialize shared services
 
@@ -17,7 +18,7 @@ final media = MebablStorageService(core: core);
 final stories = MebablStoriesService(core: core, mediaService: media);
 ```
 
-Share the same `MebablStorageService` instance with other SDK modules. The
+Share one `MebablStorageService` instance with the other SDK modules. The
 application owns and disposes the shared service.
 
 ## Upload and create a story
@@ -30,10 +31,10 @@ final story = await stories.uploadAndCreateStory(
 );
 ```
 
-The SDK uploads the media with `Unlisted` visibility, waits for backend
-processing, verifies the media kind and story limits, then creates the story
-using its `mediaAssetId`. The backend remains authoritative for ownership,
-authorization, media integrity, audience visibility, and expiry.
+The SDK uploads media as `Unlisted`, waits for backend processing, validates
+its kind/size/duration, and creates the story using its `mediaAssetId`. The
+backend assigns Project ownership and the 24-hour expiry from the authenticated
+Account context and server clock.
 
 For an asset already uploaded by another module:
 
@@ -46,31 +47,34 @@ final story = await stories.createStory(
 
 ## Display story media
 
-Story DTOs expose `mediaAssetId`, not a permanent media URL. Obtain a
-short-lived, server-authorized link when the story is displayed:
+Story DTOs expose `mediaAssetId`, not a permanent media URL. Obtain a short-lived
+server-authorized delivery link when the story is displayed:
 
 ```dart
 final delivery = await stories.createStoryDeliveryLink(story: story);
 final mediaUrl = delivery.url;
 ```
 
-Use `MebablMediaVariantKind` to request a processed variant. Do not persist or
-log delivery URLs; request a fresh link when needed.
+The backend checks the viewer's Project Story access before issuing the ticket.
+Do not persist or log delivery URLs; request a fresh link when needed.
 
-## Read the stories feed
+## Read the Project story feed
 
 ```dart
-final groups = await stories.getFeed(page: 1, pageSize: 20);
-
-for (final group in groups) {
+var page = await stories.getFeed(limit: 20);
+for (final group in page.items) {
   for (final story in group.stories) {
-    print('${story.username}: ${story.expiresAtUtc}');
+    print('${group.accountId}: ${story.expiresAtUtc}');
   }
+}
+
+if (page.hasMore && page.nextCursor != null) {
+  page = await stories.getFeed(cursor: page.nextCursor, limit: 20);
 }
 ```
 
-Retrieve one user's stories with `getUserStories(userId)`. Expired stories are
-filtered from parsed groups.
+Retrieve one Account's stories with `getAccountStories(accountId)`. Expired
+stories are filtered from parsed groups.
 
 ## Views and reactions
 
@@ -85,30 +89,45 @@ Supported reactions: `Like`, `Love`, `Laugh`, `Wow`, `Sad`, and `Angry`.
 ## Viewers and deletion
 
 ```dart
-final viewers = await stories.getViewers(story.id, page: 1, pageSize: 30);
+var viewers = await stories.getViewers(story.id, limit: 30);
+if (viewers.hasMore && viewers.nextCursor != null) {
+  viewers = await stories.getViewers(
+    story.id,
+    cursor: viewers.nextCursor,
+    limit: 30,
+  );
+}
 await stories.deleteStory(story.id);
 ```
 
-Deleting a story removes its resource reference. It does not delete the shared
-MediaAsset. Delete media separately through `mebabl_storage` only after all
-resource references have been removed.
+Only the owner Account can inspect the viewer list. Deleting a story soft-deletes
+the story, views, and reactions. The shared MediaAsset is not deleted
+implicitly; Storage rejects deletion while any active resource still references
+it.
 
 ## API
 
-Base path: `/api/sdk/stories`. Operations use the authenticated Application
-User session.
+Base path: `/api/sdk/stories`. Requests use the authenticated Account session.
+All ownership, audience visibility, moderation, media processing, expiry,
+quotas, and authorization checks remain server-side. Feed and viewer endpoints
+use opaque Project/Account-bound cursors instead of page offsets.
 
-| Method | Route |
-|---|---|
-| `getFeed` | `GET /feed` |
-| `getUserStories` | `GET /users/{userId}` |
-| `createStory` | `POST /` |
-| `markViewed` | `POST /{storyId}/views` |
-| `react` | `POST /{storyId}/reactions` |
-| `removeReaction` | `DELETE /{storyId}/reactions` |
-| `getViewers` | `GET /{storyId}/viewers` |
-| `deleteStory` | `DELETE /{storyId}` |
 
-The backend assigns the 24-hour expiry and enforces authorization and Project
-policies. The SDK checks GUIDs, page sizes, audience values, caption length,
-media readiness, and local story media constraints before sending requests.
+## Resource ownership and validation
+
+The service owns a Storage service only when one is not supplied to its
+constructor. If the application supplies a shared `MebablStorageService`,
+the application remains responsible for disposing it. Upload helpers validate
+caption, audience, file arguments, byte size, and processing timeouts before
+starting an upload. A failed story creation attempts to delete the uploaded
+asset; the backend's active-reference guard remains authoritative.
+
+Story feed/group parsers reject malformed collection entries instead of
+silently omitting them. Expired stories are filtered from groups using UTC
+expiry timestamps.
+
+
+## License
+
+The source archive did not contain a valid license text. Add the license
+selected by the package owner before publishing this release.

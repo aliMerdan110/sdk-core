@@ -1,7 +1,7 @@
 class SocialStory {
   const SocialStory({
     required this.id,
-    required this.ownerUserId,
+    required this.ownerAccountId,
     required this.username,
     required this.displayName,
     required this.avatarUrl,
@@ -23,7 +23,7 @@ class SocialStory {
   });
 
   final String id;
-  final String ownerUserId;
+  final String ownerAccountId;
   final String username;
   final String? displayName;
   final String? avatarUrl;
@@ -43,13 +43,14 @@ class SocialStory {
   final String? myReaction;
   final bool isMine;
 
-  bool get isVideo => mediaKind.toLowerCase() == 'video' || contentType.toLowerCase().startsWith('video/');
+  bool get isVideo =>
+      mediaKind.toLowerCase() == 'video' || contentType.toLowerCase().startsWith('video/');
   bool get isExpired => !expiresAtUtc.isAfter(DateTime.now().toUtc());
 
   factory SocialStory.fromJson(Map<String, dynamic> json) {
     return SocialStory(
       id: _requiredString(json, 'id'),
-      ownerUserId: _requiredString(json, 'ownerUserId'),
+      ownerAccountId: _requiredString(json, 'ownerAccountId'),
       username: _string(json['username']) ?? 'babilo_user',
       displayName: _string(json['displayName']),
       avatarUrl: _string(json['avatarUrl']),
@@ -81,18 +82,26 @@ String _requiredString(Map<String, dynamic> json, String key) {
 }
 
 String? _string(Object? value) {
-  if (value is String && value.trim().isNotEmpty) return value.trim();
+  if (value is String && value.trim().isNotEmpty) {
+    return value.trim();
+  }
   return null;
 }
 
 int? _int(Object? value) {
-  if (value is int) return value;
-  if (value is num) return value.toInt();
+  if (value is int) {
+    return value;
+  }
+  if (value is num) {
+    return value.toInt();
+  }
   return int.tryParse(value?.toString() ?? '');
 }
 
 DateTime _date(Object? value, String key) {
   final parsed = DateTime.tryParse(value?.toString() ?? '');
-  if (parsed == null) throw FormatException('Story response field "$key" is invalid.');
+  if (parsed == null) {
+    throw FormatException('Story response field "$key" is invalid.');
+  }
   return parsed.toUtc();
 }

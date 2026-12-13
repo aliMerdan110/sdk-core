@@ -11,9 +11,10 @@ void main() {
       );
 
       expect(story.id, 'story-1');
-      expect(story.ownerUserId, 'user-1');
+      expect(story.ownerAccountId, 'account-1');
       expect(story.username, 'alice');
       expect(story.mediaKind, 'Image');
+      expect(story.mediaAssetId, 'asset-1');
       expect(story.isVideo, isFalse);
       expect(story.isExpired, isFalse);
       expect(story.viewCount, 5);
@@ -33,6 +34,18 @@ void main() {
       expect(story.isVideo, isTrue);
     });
 
+
+    test('parses MediaAsset references without a permanent content URL', () {
+      final json = _storyJson(
+        expiresAtUtc: DateTime.now().toUtc().add(const Duration(hours: 1)),
+      );
+      json.remove('mediaContentUrl');
+
+      final story = SocialStory.fromJson(json);
+
+      expect(story.mediaAssetId, 'asset-1');
+    });
+
     test('throws FormatException when a required field is missing', () {
       final json = _storyJson(
         expiresAtUtc: DateTime.now().toUtc().add(const Duration(hours: 1)),
@@ -49,7 +62,7 @@ void main() {
       final now = DateTime.now().toUtc();
 
       final group = SocialStoryGroup.fromJson({
-        'userId': 'user-1',
+        'accountId': 'account-1',
         'username': 'alice',
         'displayName': 'Alice',
         'isMine': false,
@@ -67,7 +80,7 @@ void main() {
         ],
       });
 
-      expect(group.ownerUserId, 'user-1');
+      expect(group.accountId, 'account-1');
       expect(group.username, 'alice');
       expect(group.hasUnseenStories, isTrue);
       expect(group.stories.length, 1);
@@ -77,26 +90,102 @@ void main() {
     test('throws FormatException when stories is not a list', () {
       expect(
         () => SocialStoryGroup.fromJson({
-          'userId': 'user-1',
+          'accountId': 'account-1',
           'latestStoryAtUtc': DateTime.now().toUtc().toIso8601String(),
           'stories': 'invalid',
         }),
         throwsFormatException,
       );
     });
+
+    test('rejects malformed story entries instead of silently dropping them', () {
+      expect(
+        () => SocialStoryGroup.fromJson({
+          'accountId': 'account-1',
+          'latestStoryAtUtc': DateTime.now().toUtc().toIso8601String(),
+          'stories': [null],
+        }),
+        throwsFormatException,
+      );
+    });
+  });
+
+  group('Story cursor pages', () {
+    test('parses a feed page and its continuation cursor', () {
+      final now = DateTime.now().toUtc();
+      final page = SocialStoryFeedPage.fromJson({
+        'items': [
+          {
+            'accountId': 'account-1',
+            'username': 'alice',
+            'isMine': true,
+            'hasUnseenStories': false,
+            'latestStoryAtUtc': now.toIso8601String(),
+            'stories': [
+              _storyJson(expiresAtUtc: now.add(const Duration(hours: 1))),
+            ],
+          },
+        ],
+        'hasMore': true,
+        'nextCursor': 'opaque-cursor',
+      });
+
+      expect(page.items, hasLength(1));
+      expect(page.hasMore, isTrue);
+      expect(page.nextCursor, 'opaque-cursor');
+    });
+
+    test('rejects a feed page that advertises more rows without a cursor', () {
+      expect(
+        () => SocialStoryFeedPage.fromJson({
+          'items': [],
+          'hasMore': true,
+          'nextCursor': null,
+        }),
+        throwsFormatException,
+      );
+    });
+
+    test('rejects malformed feed group entries', () {
+      expect(
+        () => SocialStoryFeedPage.fromJson({
+          'items': [null],
+          'hasMore': false,
+          'nextCursor': null,
+        }),
+        throwsFormatException,
+      );
+    });
+
+    test('parses a viewer page', () {
+      final page = SocialStoryViewerPage.fromJson({
+        'items': [
+          {
+            'accountId': 'viewer-account-1',
+            'username': 'bob',
+            'viewedAtUtc': DateTime.now().toUtc().toIso8601String(),
+          },
+        ],
+        'hasMore': false,
+        'nextCursor': null,
+      });
+
+      expect(page.items.single.accountId, 'viewer-account-1');
+      expect(page.hasMore, isFalse);
+    });
   });
 
   group('SocialStoryViewer', () {
     test('parses viewer information correctly', () {
       final viewer = SocialStoryViewer.fromJson({
-        'userId': 'viewer-1',
+        'accountId': 'viewer-account-1',
         'username': 'bob',
         'displayName': 'Bob',
         'avatarUrl': 'https://example.com/avatar.jpg',
         'viewedAtUtc': DateTime.now().toUtc().toIso8601String(),
       });
 
-      expect(viewer.userId, 'viewer-1');
+      expect(viewer.accountId, 'viewer-account-1');
       expect(viewer.username, 'bob');
       expect(viewer.displayName, 'Bob');
       expect(viewer.avatarUrl, 'https://example.com/avatar.jpg');
@@ -106,6 +195,17 @@ void main() {
     test('throws FormatException when viewer identity is missing', () {
       expect(
         () => SocialStoryViewer.fromJson({
+          'viewedAtUtc': DateTime.now().toUtc().toIso8601String(),
+        }),
+        throwsFormatException,
+      );
+    });
+
+    test('rejects blank Account identity values', () {
+      expect(
+        () => SocialStoryViewer.fromJson({
+          'accountId': ' ',
+          'username': 'bob',
           'viewedAtUtc': DateTime.now().toUtc().toIso8601String(),
         }),
         throwsFormatException,
@@ -124,7 +224,7 @@ Map<String, dynamic> _storyJson({
 
   return {
     'id': id,
-    'ownerUserId': 'user-1',
+    'ownerAccountId': 'account-1',
     'username': 'alice',
     'displayName': 'Alice',
     'avatarUrl': 'https://example.com/avatar.jpg',
