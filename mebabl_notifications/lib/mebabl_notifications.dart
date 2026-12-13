@@ -5,3 +5,5 @@ export 'src/models/notification_preferences.dart';
 export 'src/models/user_notification.dart';
 export 'src/realtime/notification_realtime_client.dart';
 export 'src/realtime/notification_realtime_event.dart';
+export 'src/models/notification_quiet_hours.dart';
+export 'src/models/web_push_public_key.dart';

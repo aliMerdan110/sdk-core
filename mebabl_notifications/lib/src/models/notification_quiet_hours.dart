@@ -29,11 +29,11 @@ class MebablNotificationQuietHours {
   }
 
   Map<String, dynamic> toJson() => {
-        'isEnabled': isEnabled,
-        'timeZoneId': timeZoneId,
-        'startTime': startTime,
-        'endTime': endTime,
-        'daysOfWeekMask': daysOfWeekMask,
-        'allowHighPriority': allowHighPriority,
-      };
+    'isEnabled': isEnabled,
+    'timeZoneId': timeZoneId,
+    'startTime': startTime,
+    'endTime': endTime,
+    'daysOfWeekMask': daysOfWeekMask,
+    'allowHighPriority': allowHighPriority,
+  };
 }

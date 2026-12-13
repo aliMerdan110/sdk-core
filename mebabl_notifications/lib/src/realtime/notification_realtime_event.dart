@@ -27,10 +27,12 @@ class MebablNotificationRealtimeEvent {
     final rawData = json['data'];
     final payload = rawData is Map ? Map<String, dynamic>.from(rawData) : json;
     return MebablNotificationRealtimeEvent(
-      eventType: optionalString(json, 'eventType') ??
+      eventType:
+          optionalString(json, 'eventType') ??
           optionalString(json, 'type') ??
           'notification.created',
-      notificationId: optionalString(json, 'notificationId') ??
+      notificationId:
+          optionalString(json, 'notificationId') ??
           optionalString(json, 'id') ??
           optionalString(payload, 'notificationId') ??
           optionalString(payload, 'id'),

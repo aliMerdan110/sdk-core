@@ -4,7 +4,10 @@ class MebablWebPushPublicKey {
   final String publicKey;
   final String subject;
 
-  const MebablWebPushPublicKey({required this.publicKey, required this.subject});
+  const MebablWebPushPublicKey({
+    required this.publicKey,
+    required this.subject,
+  });
 
   factory MebablWebPushPublicKey.fromJson(Map<String, dynamic> json) =>
       MebablWebPushPublicKey(

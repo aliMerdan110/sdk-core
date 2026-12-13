@@ -74,7 +74,8 @@ class MebablNotificationRealtimeClient {
     if (_disposed) throw StateError('Notification realtime client disposed.');
     if (token == null || token.trim().isEmpty) {
       throw const MebablException(
-        message: 'A signed-in user session is required for notifications realtime.',
+        message:
+            'A signed-in user session is required for notifications realtime.',
         statusCode: 401,
       );
     }
@@ -84,7 +85,11 @@ class MebablNotificationRealtimeClient {
         ? parsed
         : Uri.parse(core.config.baseUrl).resolve(hubPath);
     if (uri.scheme != 'https' && uri.scheme != 'http') {
-      throw ArgumentError.value(hubPath, 'hubPath', 'Only HTTP(S) Hub URLs are supported.');
+      throw ArgumentError.value(
+        hubPath,
+        'hubPath',
+        'Only HTTP(S) Hub URLs are supported.',
+      );
     }
 
     final connection = HubConnectionBuilder()
@@ -138,7 +143,11 @@ class MebablNotificationRealtimeClient {
     List<Object> arguments = const [],
   }) async {
     if (methodName.trim().isEmpty) {
-      throw ArgumentError.value(methodName, 'methodName', 'A Hub method name is required.');
+      throw ArgumentError.value(
+        methodName,
+        'methodName',
+        'A Hub method name is required.',
+      );
     }
     final connection = _connection;
     if (connection == null ||

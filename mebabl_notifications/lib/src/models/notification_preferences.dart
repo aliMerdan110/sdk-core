@@ -30,10 +30,10 @@ class MebablNotificationPreference {
 
   /// The API update contract calls the timestamp field `mutedUntil`.
   Map<String, dynamic> toJson() => {
-        'category': category,
-        'pushEnabled': pushEnabled,
-        'mutedUntil': mutedUntilUtc?.toUtc().toIso8601String(),
-      };
+    'category': category,
+    'pushEnabled': pushEnabled,
+    'mutedUntil': mutedUntilUtc?.toUtc().toIso8601String(),
+  };
 }
 
 /// User notification preferences grouped by backend-defined categories.
@@ -62,9 +62,11 @@ class MebablNotificationPreferences {
       return MebablNotificationPreferences(
         categories: value
             .whereType<Map>()
-            .map((item) => MebablNotificationPreference.fromJson(
-                  Map<String, dynamic>.from(item),
-                ))
+            .map(
+              (item) => MebablNotificationPreference.fromJson(
+                Map<String, dynamic>.from(item),
+              ),
+            )
             .toList(growable: false),
       );
     }
@@ -87,16 +89,26 @@ class MebablNotificationPreferences {
     return MebablNotificationPreferences(
       categories: rawCategories is List
           ? rawCategories
-              .whereType<Map>()
-              .map((item) => MebablNotificationPreference.fromJson(
+                .whereType<Map>()
+                .map(
+                  (item) => MebablNotificationPreference.fromJson(
                     Map<String, dynamic>.from(item),
-                  ))
-              .toList(growable: false)
+                  ),
+                )
+                .toList(growable: false)
           : const [],
-      inAppEnabled: json['inAppEnabled'] is bool ? json['inAppEnabled'] as bool : null,
-      pushEnabled: json['pushEnabled'] is bool ? json['pushEnabled'] as bool : null,
-      emailEnabled: json['emailEnabled'] is bool ? json['emailEnabled'] as bool : null,
-      mutedTypes: muted is List ? muted.whereType<String>().toList(growable: false) : const [],
+      inAppEnabled: json['inAppEnabled'] is bool
+          ? json['inAppEnabled'] as bool
+          : null,
+      pushEnabled: json['pushEnabled'] is bool
+          ? json['pushEnabled'] as bool
+          : null,
+      emailEnabled: json['emailEnabled'] is bool
+          ? json['emailEnabled'] as bool
+          : null,
+      mutedTypes: muted is List
+          ? muted.whereType<String>().toList(growable: false)
+          : const [],
       additionalSettings: Map<String, dynamic>.fromEntries(
         json.entries.where((entry) => !known.contains(entry.key)),
       ),
@@ -104,11 +116,13 @@ class MebablNotificationPreferences {
   }
 
   Map<String, dynamic> toJson() => {
-        'preferences': categories.map((item) => item.toJson()).toList(growable: false),
-        ...additionalSettings,
-        if (inAppEnabled != null) 'inAppEnabled': inAppEnabled,
-        if (pushEnabled != null) 'pushEnabled': pushEnabled,
-        if (emailEnabled != null) 'emailEnabled': emailEnabled,
-        if (categories.isEmpty) 'mutedTypes': mutedTypes,
-      };
+    'preferences': categories
+        .map((item) => item.toJson())
+        .toList(growable: false),
+    ...additionalSettings,
+    if (inAppEnabled != null) 'inAppEnabled': inAppEnabled,
+    if (pushEnabled != null) 'pushEnabled': pushEnabled,
+    if (emailEnabled != null) 'emailEnabled': emailEnabled,
+    if (categories.isEmpty) 'mutedTypes': mutedTypes,
+  };
 }

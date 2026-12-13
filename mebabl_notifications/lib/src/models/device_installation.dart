@@ -41,21 +41,23 @@ class MebablDeviceInstallation {
       appVersion: optionalString(json, 'appVersion'),
       isActive: json['isActive'] is bool ? json['isActive'] as bool : true,
       lastRegisteredAtUtc: optionalDateTime(json['lastRegisteredAtUtc']),
-      lastSeenAtUtc: optionalDateTime(json['lastSeenAtUtc'] ?? json['lastSeenAt']),
+      lastSeenAtUtc: optionalDateTime(
+        json['lastSeenAtUtc'] ?? json['lastSeenAt'],
+      ),
       createdAtUtc: optionalDateTime(json['createdAtUtc'] ?? json['createdAt']),
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'installationId': installationId,
-        'platform': platform,
-        'provider': provider,
-        'locale': locale,
-        'appVersion': appVersion,
-        'isActive': isActive,
-        'lastRegisteredAtUtc': lastRegisteredAtUtc?.toIso8601String(),
-        'lastSeenAtUtc': lastSeenAtUtc?.toIso8601String(),
-        'createdAtUtc': createdAtUtc?.toIso8601String(),
-      };
+    'id': id,
+    'installationId': installationId,
+    'platform': platform,
+    'provider': provider,
+    'locale': locale,
+    'appVersion': appVersion,
+    'isActive': isActive,
+    'lastRegisteredAtUtc': lastRegisteredAtUtc?.toIso8601String(),
+    'lastSeenAtUtc': lastSeenAtUtc?.toIso8601String(),
+    'createdAtUtc': createdAtUtc?.toIso8601String(),
+  };
 }

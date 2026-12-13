@@ -12,6 +12,8 @@ import 'models/device_installation.dart';
 import 'models/json_helpers.dart';
 import 'models/notification_page.dart';
 import 'models/notification_preferences.dart';
+import 'models/notification_quiet_hours.dart';
+import 'models/web_push_public_key.dart';
 
 /// User-scoped Notifications API and Firebase Cloud Messaging bridge.
 ///
@@ -56,27 +58,42 @@ class MebablNotificationsService {
     // Fail explicitly for obsolete cursor/archive options instead of silently
     // returning a different result set.
     if (includeArchived) {
-      throw UnsupportedError('The backend does not implement notification archiving.');
+      throw UnsupportedError(
+        'The backend does not implement notification archiving.',
+      );
     }
     if (cursor != null && cursor.trim().isNotEmpty) {
-      throw ArgumentError('The notification API currently uses offset/limit, not cursors.');
+      throw ArgumentError(
+        'The notification API currently uses offset/limit, not cursors.',
+      );
     }
     _validatePage(page, pageSize);
     final resolvedOffset = offset ?? ((page - 1) * pageSize);
     final resolvedLimit = limit ?? pageSize;
-    if (resolvedOffset < 0 || resolvedLimit < 1 || resolvedLimit > maximumPageSize) {
-      throw ArgumentError('offset must be >= 0 and limit must be 1..$maximumPageSize.');
+    if (resolvedOffset < 0 ||
+        resolvedLimit < 1 ||
+        resolvedLimit > maximumPageSize) {
+      throw ArgumentError(
+        'offset must be >= 0 and limit must be 1..$maximumPageSize.',
+      );
     }
     final response = await core.http.get<Object>(
       basePath,
-      queryParameters: {
-        'offset': resolvedOffset,
-        'limit': resolvedLimit,
-      },
+      queryParameters: {'offset': resolvedOffset, 'limit': resolvedLimit},
       authMode: MebablAuthMode.user,
       cancelToken: cancelToken,
     );
-    return MebablNotificationPage.fromJson(response.data);
+    final pageResult = MebablNotificationPage.fromJson(response.data);
+    if (response.data is List) {
+      return MebablNotificationPage(
+        items: pageResult.items,
+        // The current backend returns a bare array. A full page indicates
+        // that another offset/limit request may contain more items.
+        hasMore: pageResult.items.length == resolvedLimit,
+        unreadCount: pageResult.unreadCount,
+      );
+    }
+    return pageResult;
   }
 
   Future<int> getUnreadCount({CancelToken? cancelToken}) async {
@@ -171,9 +188,10 @@ class MebablNotificationsService {
       authMode: MebablAuthMode.user,
       cancelToken: cancelToken,
     );
-    return readItems(response.data, 'notification devices')
-        .map(MebablDeviceInstallation.fromJson)
-        .toList(growable: false);
+    return readItems(
+      response.data,
+      'notification devices',
+    ).map(MebablDeviceInstallation.fromJson).toList(growable: false);
   }
 
   Future<Map<String, dynamic>> getQuietHours({CancelToken? cancelToken}) async {
@@ -183,6 +201,15 @@ class MebablNotificationsService {
       cancelToken: cancelToken,
     );
     return asJsonMap(response.data, 'quiet-hours policy');
+  }
+
+  /// Typed view of the backend quiet-hours policy.
+  Future<MebablNotificationQuietHours> getQuietHoursPolicy({
+    CancelToken? cancelToken,
+  }) async {
+    return MebablNotificationQuietHours.fromJson(
+      await getQuietHours(cancelToken: cancelToken),
+    );
   }
 
   Future<Map<String, dynamic>> updateQuietHours({
@@ -198,9 +225,12 @@ class MebablNotificationsService {
       throw ArgumentError.value(daysOfWeekMask, 'daysOfWeekMask');
     }
     final timePattern = RegExp(r'^([01]\d|2[0-3]):[0-5]\d$');
-    if (!timePattern.hasMatch(startTime) || !timePattern.hasMatch(endTime) ||
+    if (!timePattern.hasMatch(startTime) ||
+        !timePattern.hasMatch(endTime) ||
         startTime == endTime) {
-      throw ArgumentError('Quiet hours must use distinct HH:mm start and end times.');
+      throw ArgumentError(
+        'Quiet hours must use distinct HH:mm start and end times.',
+      );
     }
     final zone = timeZoneId.trim();
     if (zone.isEmpty || zone.length > 100) {
@@ -222,6 +252,28 @@ class MebablNotificationsService {
     return asJsonMap(response.data, 'quiet-hours policy');
   }
 
+  /// Updates quiet hours and returns the typed server-confirmed policy.
+  Future<MebablNotificationQuietHours> updateQuietHoursPolicy({
+    required bool isEnabled,
+    required String timeZoneId,
+    required String startTime,
+    required String endTime,
+    required int daysOfWeekMask,
+    required bool allowHighPriority,
+    CancelToken? cancelToken,
+  }) async {
+    final result = await updateQuietHours(
+      isEnabled: isEnabled,
+      timeZoneId: timeZoneId,
+      startTime: startTime,
+      endTime: endTime,
+      daysOfWeekMask: daysOfWeekMask,
+      allowHighPriority: allowHighPriority,
+      cancelToken: cancelToken,
+    );
+    return MebablNotificationQuietHours.fromJson(result);
+  }
+
   Future<Map<String, dynamic>> getWebPushPublicKey({
     CancelToken? cancelToken,
   }) async {
@@ -231,6 +283,15 @@ class MebablNotificationsService {
       cancelToken: cancelToken,
     );
     return asJsonMap(response.data, 'Web Push public key');
+  }
+
+  /// Typed public VAPID key response. The private VAPID key is never returned.
+  Future<MebablWebPushPublicKey> getWebPushPublicKeyDetails({
+    CancelToken? cancelToken,
+  }) async {
+    return MebablWebPushPublicKey.fromJson(
+      await getWebPushPublicKey(cancelToken: cancelToken),
+    );
   }
 
   Future<MebablDeviceInstallation> registerWebPushSubscription({
@@ -254,7 +315,8 @@ class MebablNotificationsService {
         'p256dh': p256dh,
         'auth': auth,
         if (locale != null && locale.trim().isNotEmpty) 'locale': locale.trim(),
-        if (appVersion != null && appVersion.trim().isNotEmpty) 'appVersion': appVersion.trim(),
+        if (appVersion != null && appVersion.trim().isNotEmpty)
+          'appVersion': appVersion.trim(),
       },
       authMode: MebablAuthMode.user,
       cancelToken: cancelToken,
@@ -310,10 +372,18 @@ class MebablNotificationsService {
       );
     }
     if (pushToken.isEmpty || pushToken.length > 4096) {
-      throw ArgumentError.value(token, 'token', 'Push token is empty or too long.');
+      throw ArgumentError.value(
+        token,
+        'token',
+        'Push token is empty or too long.',
+      );
     }
     if (!const {'android', 'ios', 'web'}.contains(normalizedPlatform)) {
-      throw ArgumentError.value(platform, 'platform', 'Unsupported device platform.');
+      throw ArgumentError.value(
+        platform,
+        'platform',
+        'Unsupported device platform.',
+      );
     }
     final response = await core.http.post<Object>(
       '$basePath/devices',
@@ -323,7 +393,8 @@ class MebablNotificationsService {
         'provider': provider.trim().isEmpty ? 'fcm' : provider.trim(),
         'token': pushToken,
         if (locale != null && locale.trim().isNotEmpty) 'locale': locale.trim(),
-        if (appVersion != null && appVersion.trim().isNotEmpty) 'appVersion': appVersion.trim(),
+        if (appVersion != null && appVersion.trim().isNotEmpty)
+          'appVersion': appVersion.trim(),
       },
       authMode: MebablAuthMode.user,
       cancelToken: cancelToken,
@@ -433,22 +504,19 @@ class MebablNotificationsService {
     void Function(Object error, StackTrace stackTrace)? onError,
   }) {
     final firebase = _requireMessaging();
-    return firebase.onTokenRefresh.listen(
-      (token) async {
-        try {
-          await registerDevice(
-            installationId: installationId,
-            token: token,
-            platform: _currentPlatform,
-            provider: 'fcm',
-            locale: locale,
-          );
-        } catch (error, stackTrace) {
-          onError?.call(error, stackTrace);
-        }
-      },
-      onError: onError,
-    );
+    return firebase.onTokenRefresh.listen((token) async {
+      try {
+        await registerDevice(
+          installationId: installationId,
+          token: token,
+          platform: _currentPlatform,
+          provider: 'fcm',
+          locale: locale,
+        );
+      } catch (error, stackTrace) {
+        onError?.call(error, stackTrace);
+      }
+    }, onError: onError);
   }
 
   /// Messages received while the app is foregrounded. The host app decides
@@ -489,8 +557,8 @@ class MebablNotificationsService {
       TargetPlatform.android => 'android',
       TargetPlatform.iOS => 'ios',
       _ => throw UnsupportedError(
-          'Firebase device registration is supported on Android, iOS, and web.',
-        ),
+        'Firebase device registration is supported on Android, iOS, and web.',
+      ),
     };
   }
 
@@ -499,7 +567,9 @@ class MebablNotificationsService {
     final bytes = List<int>.generate(16, (_) => random.nextInt(256));
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    final hex = bytes.map((value) => value.toRadixString(16).padLeft(2, '0')).join();
+    final hex = bytes
+        .map((value) => value.toRadixString(16).padLeft(2, '0'))
+        .join();
     return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
         '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
   }
@@ -517,7 +587,11 @@ class MebablNotificationsService {
     if (!RegExp(
       r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
     ).hasMatch(normalized)) {
-      throw ArgumentError.value(value, name, 'A valid GUID identifier is required.');
+      throw ArgumentError.value(
+        value,
+        name,
+        'A valid GUID identifier is required.',
+      );
     }
     return normalized;
   }

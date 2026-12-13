@@ -1,4 +1,4 @@
-# Backend compatibility — mebabl_notifications 1.2.0
+# Backend compatibility — mebabl_notifications 1.3.2
 
 The package is aligned with the supplied `SdkNotificationsController` and
 uses the authenticated Application User JWT through the shared `MebablCore`

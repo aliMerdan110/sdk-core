@@ -1,3 +1,12 @@
+## 1.3.2
+
+- Updated the minimum Core package dependency to `mebabl_core ^1.6.1`.
+- Exported the typed quiet-hours and Web Push public-key models.
+- Added typed quiet-hours and Web Push public-key convenience methods while retaining existing map-based methods.
+- Derived `hasMore` for array-based offset/limit inbox responses.
+- Accepted `devices` and `installations` response envelopes.
+- Removed generated local build and IDE artifacts from the published package.
+
 # Changelog
 
 ## 1.2.0

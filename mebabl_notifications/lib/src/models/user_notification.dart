@@ -68,20 +68,34 @@ class MebablUserNotification {
           ? (json['type'] ?? json['notificationType']) as String
           : (throw const FormatException('Expected a notification type.')),
       title: optionalString(json, 'title') ?? optionalString(payload, 'title'),
-      message: optionalString(json, 'message') ??
-          optionalString(json, 'body') ?? optionalString(payload, 'message'),
-      actorUserId: optionalString(json, 'actorUserId') ??
-          optionalString(json, 'actorId') ?? optionalString(payload, 'actorUserId'),
-      targetType: optionalString(json, 'targetType') ?? optionalString(payload, 'targetType'),
-      targetId: optionalString(json, 'targetId') ?? optionalString(payload, 'targetId'),
-      deepLink: optionalString(json, 'deepLink') ?? optionalString(payload, 'deepLink'),
-      sourceEventId: optionalString(json, 'sourceEventId') ??
+      message:
+          optionalString(json, 'message') ??
+          optionalString(json, 'body') ??
+          optionalString(payload, 'message'),
+      actorUserId:
+          optionalString(json, 'actorUserId') ??
+          optionalString(json, 'actorId') ??
+          optionalString(payload, 'actorUserId'),
+      targetType:
+          optionalString(json, 'targetType') ??
+          optionalString(payload, 'targetType'),
+      targetId:
+          optionalString(json, 'targetId') ??
+          optionalString(payload, 'targetId'),
+      deepLink:
+          optionalString(json, 'deepLink') ??
+          optionalString(payload, 'deepLink'),
+      sourceEventId:
+          optionalString(json, 'sourceEventId') ??
           optionalString(payload, 'sourceEventId'),
       payload: payload,
       isRead: json['isRead'] == true,
       readAtUtc: optionalDateTime(json['readAtUtc'] ?? json['readAt']),
-      archivedAtUtc: optionalDateTime(json['archivedAtUtc'] ?? json['archivedAt']),
-      createdAtUtc: optionalDateTime(json['createdAtUtc'] ?? json['createdAt']) ??
+      archivedAtUtc: optionalDateTime(
+        json['archivedAtUtc'] ?? json['archivedAt'],
+      ),
+      createdAtUtc:
+          optionalDateTime(json['createdAtUtc'] ?? json['createdAt']) ??
           DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
       priority: optionalString(json, 'priority') ?? 'normal',
       aggregatedCount: intValue(json['aggregatedCount'], fallback: 1),
@@ -91,23 +105,23 @@ class MebablUserNotification {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'type': type,
-        'title': title,
-        'message': message,
-        'actorUserId': actorUserId,
-        'targetType': targetType,
-        'targetId': targetId,
-        'deepLink': deepLink,
-        'sourceEventId': sourceEventId,
-        'payload': payload,
-        'isRead': isRead,
-        'readAtUtc': readAtUtc?.toIso8601String(),
-        'archivedAtUtc': archivedAtUtc?.toIso8601String(),
-        'createdAtUtc': createdAtUtc.toIso8601String(),
-        'priority': priority,
-        'aggregatedCount': aggregatedCount,
-        'category': category,
-        'locale': locale,
-      };
+    'id': id,
+    'type': type,
+    'title': title,
+    'message': message,
+    'actorUserId': actorUserId,
+    'targetType': targetType,
+    'targetId': targetId,
+    'deepLink': deepLink,
+    'sourceEventId': sourceEventId,
+    'payload': payload,
+    'isRead': isRead,
+    'readAtUtc': readAtUtc?.toIso8601String(),
+    'archivedAtUtc': archivedAtUtc?.toIso8601String(),
+    'createdAtUtc': createdAtUtc.toIso8601String(),
+    'priority': priority,
+    'aggregatedCount': aggregatedCount,
+    'category': category,
+    'locale': locale,
+  };
 }

@@ -8,7 +8,7 @@ realtime notification events.
 
 - Dart `>=3.8.1`
 - Flutter `>=3.32.0`
-- `mebabl_core ^1.2.0`
+- `mebabl_core ^1.6.1`
 - Firebase native project configuration (`google-services.json` / `GoogleService-Info.plist`) for Android/iOS; web requires explicit FirebaseOptions.
 
 ## Install in the Mebabl SDK workspace
@@ -178,7 +178,7 @@ Push messages are a delivery channel, not the source of truth. The durable
 notification inbox is read from the Mebabl API. Never put Firebase service
 account JSON or private server credentials into a Flutter app.
 
-## Version 1.0.2
+## Version 1.3.2\n\n- Align the Core dependency with `mebabl_core ^1.6.1`.\n- Export typed quiet-hours and Web Push public-key models and add typed policy helpers without removing the existing map-based API.\n- Infer `hasMore` for the backend's array-based offset/limit inbox response.\n- Accept `devices` and `installations` list envelopes in addition to bare arrays and standard item envelopes.\n\n## Version 1.0.2
 
 - Persist and expose the registered device ID for app restart/logout handling.
 - Clear the stored ID after successful revocation.

@@ -18,16 +18,24 @@ class MebablNotificationPage {
     final rawItems = readItems(value, 'notifications');
     if (value is List) {
       return MebablNotificationPage(
-        items: rawItems.map(MebablUserNotification.fromJson).toList(growable: false),
+        items: rawItems
+            .map(MebablUserNotification.fromJson)
+            .toList(growable: false),
         hasMore: false,
       );
     }
     final json = asJsonMap(value, 'notification page');
     return MebablNotificationPage(
-      items: rawItems.map(MebablUserNotification.fromJson).toList(growable: false),
+      items: rawItems
+          .map(MebablUserNotification.fromJson)
+          .toList(growable: false),
       hasMore: json['hasMore'] == true,
-      nextCursor: json['nextCursor'] is String ? json['nextCursor'] as String : null,
-      unreadCount: json['unreadCount'] == null ? null : intValue(json['unreadCount']),
+      nextCursor: json['nextCursor'] is String
+          ? json['nextCursor'] as String
+          : null,
+      unreadCount: json['unreadCount'] == null
+          ? null
+          : intValue(json['unreadCount']),
     );
   }
 }

@@ -36,7 +36,13 @@ List<Map<String, dynamic>> readItems(Object? value, String name) {
     return value.map((item) => asJsonMap(item, name)).toList(growable: false);
   }
   final json = asJsonMap(value, name);
-  final raw = json['items'] ?? json['notifications'] ?? json['data'];
-  if (raw is! List) throw FormatException('Expected $name to contain an items array.');
+  final raw =
+      json['items'] ??
+      json['notifications'] ??
+      json['devices'] ??
+      json['installations'] ??
+      json['data'];
+  if (raw is! List)
+    {throw FormatException('Expected $name to contain an items array.');}
   return raw.map((item) => asJsonMap(item, name)).toList(growable: false);
 }
