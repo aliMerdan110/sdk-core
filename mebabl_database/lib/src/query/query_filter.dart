@@ -1,7 +1,13 @@
+import '../common/database_contract_validation.dart';
 import 'query_operator.dart';
 
-/// A scalar JSON filter applied to a document field.
+/// A JSON field filter evaluated by the server-side PostgreSQL query engine.
+///
+/// ArrayContainsAny, In and NotIn accept a list of at most ten scalar values.
+/// The name `inList` is used because `in` is a Dart language keyword.
 class QueryFilter {
+  static const int maximumArrayOperands = 10;
+
   final String field;
   final QueryOperator operator;
   final Object? value;
@@ -13,29 +19,28 @@ class QueryFilter {
   });
 
   void validate() {
-    final normalizedField = field.trim();
-    if (normalizedField.isEmpty ||
-        normalizedField.length > 128 ||
-        normalizedField.contains(RegExp(r'[\x00-\x1F]'))) {
-      throw ArgumentError('Query filter field is invalid.');
-    }
-
-    // Copy the nullable property to a local variable so Dart's flow analysis
-    // can promote it safely after the type checks below.
+    DatabaseContractValidation.normalizeQueryFieldPath(field);
     final filterValue = value;
 
-    if (filterValue != null &&
-        filterValue is! String &&
-        filterValue is! num &&
-        filterValue is! bool) {
-      throw ArgumentError('Query filter values must be scalar JSON values.');
-    }
-
-    if (filterValue is double && !filterValue.isFinite) {
-      throw ArgumentError('Query filter numeric values must be finite.');
-    }
-
     switch (operator) {
+      case QueryOperator.arrayContains:
+        _requireScalar(filterValue, 'ArrayContains');
+        return;
+
+      case QueryOperator.arrayContainsAny:
+      case QueryOperator.inList:
+      case QueryOperator.notIn:
+        _requireScalarList(
+          filterValue,
+          operator == QueryOperator.arrayContainsAny
+              ? 'ArrayContainsAny'
+              : operator == QueryOperator.inList
+              ? 'In'
+              : 'NotIn',
+          rejectNull: operator == QueryOperator.notIn,
+        );
+        return;
+
       case QueryOperator.greaterThan:
       case QueryOperator.greaterThanOrEqual:
       case QueryOperator.lessThan:
@@ -43,7 +48,8 @@ class QueryFilter {
         if (filterValue is! num) {
           throw ArgumentError('Comparison operators require a numeric value.');
         }
-        break;
+        _requireFiniteNumber(filterValue);
+        return;
 
       case QueryOperator.contains:
       case QueryOperator.startsWith:
@@ -51,16 +57,15 @@ class QueryFilter {
         if (filterValue is! String) {
           throw ArgumentError('String operators require a string value.');
         }
-
-        final normalizedValue = filterValue.trim();
-        if (normalizedValue.isEmpty || normalizedValue.length > 256) {
+        if (filterValue.isEmpty || filterValue.length > 256) {
           throw ArgumentError('String operators require 1 to 256 characters.');
         }
-        break;
+        return;
 
       case QueryOperator.equal:
       case QueryOperator.notEqual:
-        break;
+        _requireScalar(filterValue, 'Equality');
+        return;
     }
   }
 
@@ -71,6 +76,39 @@ class QueryFilter {
       'operator': _operatorToApiValue(operator),
       'value': value,
     };
+  }
+
+  static void _requireScalar(Object? value, String operation) {
+    if (value != null && value is! String && value is! num && value is! bool) {
+      throw ArgumentError('$operation requires a scalar JSON operand.');
+    }
+    if (value is num) _requireFiniteNumber(value);
+  }
+
+  static void _requireScalarList(
+    Object? value,
+    String operation, {
+    required bool rejectNull,
+  }) {
+    if (value is! List ||
+        value.isEmpty ||
+        value.length > maximumArrayOperands) {
+      throw ArgumentError(
+        '$operation requires a list containing 1 to $maximumArrayOperands scalar values.',
+      );
+    }
+    for (final item in value) {
+      _requireScalar(item, operation);
+      if (rejectNull && item == null) {
+        throw ArgumentError('NotIn does not accept null operands.');
+      }
+    }
+  }
+
+  static void _requireFiniteNumber(num value) {
+    if (value is double && !value.isFinite) {
+      throw ArgumentError('Query filter numeric values must be finite.');
+    }
   }
 
   String _operatorToApiValue(QueryOperator value) {
@@ -93,6 +131,14 @@ class QueryFilter {
         return 'StartsWith';
       case QueryOperator.endsWith:
         return 'EndsWith';
+      case QueryOperator.arrayContains:
+        return 'ArrayContains';
+      case QueryOperator.arrayContainsAny:
+        return 'ArrayContainsAny';
+      case QueryOperator.inList:
+        return 'In';
+      case QueryOperator.notIn:
+        return 'NotIn';
     }
   }
 }

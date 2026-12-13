@@ -1,3 +1,4 @@
+import '../common/database_contract_validation.dart';
 import 'batch_write_document_operation.dart';
 
 /// Result of one operation in a successfully committed batch.
@@ -22,8 +23,9 @@ class BatchWriteDocumentResult {
     final version = _readInt(json['version'], 'version');
     final isDeleted = json['isDeleted'];
 
-    if (documentId is! String || documentId.trim().isEmpty) {
-      throw const FormatException('Batch result documentId is invalid.');
+    if (documentId is! String ||
+        !DatabaseContractValidation.isGuid(documentId)) {
+      throw const FormatException('Batch result documentId must be a GUID.');
     }
     if (version < 1) {
       throw const FormatException('Batch result version must be positive.');
@@ -32,10 +34,17 @@ class BatchWriteDocumentResult {
       throw const FormatException('Batch result isDeleted must be a boolean.');
     }
 
+    final type = _readOperationType(json['type']);
+    if (isDeleted != (type == BatchWriteOperationType.delete)) {
+      throw const FormatException(
+        'Batch result isDeleted does not match the operation type.',
+      );
+    }
+
     return BatchWriteDocumentResult(
       index: index,
-      type: _readOperationType(json['type']),
-      documentId: documentId,
+      type: type,
+      documentId: documentId.toLowerCase(),
       version: version,
       isDeleted: isDeleted,
     );

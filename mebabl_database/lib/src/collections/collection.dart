@@ -20,13 +20,19 @@ class Collection {
     final description = json['description'];
 
     if (code is! String || code.trim().isEmpty) {
-      throw const FormatException('Collection.code must be a non-empty string.');
+      throw const FormatException(
+        'Collection.code must be a non-empty string.',
+      );
     }
     if (name is! String || name.trim().isEmpty) {
-      throw const FormatException('Collection.name must be a non-empty string.');
+      throw const FormatException(
+        'Collection.name must be a non-empty string.',
+      );
     }
     if (description != null && description is! String) {
-      throw const FormatException('Collection.description must be a string or null.');
+      throw const FormatException(
+        'Collection.description must be a string or null.',
+      );
     }
 
     return Collection(
@@ -37,8 +43,8 @@ class Collection {
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'code': code,
-        'name': name,
-        'description': description,
-      };
+    'code': code,
+    'name': name,
+    'description': description,
+  };
 }

@@ -1,5 +1,7 @@
 import '../collections/collections_service.dart';
+import '../common/database_contract_validation.dart';
 import 'query_filter.dart';
+import 'query_operator.dart';
 import 'query_sort.dart';
 
 /// Query options for a collection addressed by its stable collection code.
@@ -14,6 +16,7 @@ class QueryRequest {
   static const int maximumSorts = 5;
   static const int maximumSearchLength = 200;
   static const int maximumPageTokenLength = 4096;
+  static const int maximumDisjunctions = 30;
 
   final String collectionCode;
   final List<QueryFilter> filters;
@@ -63,7 +66,9 @@ class QueryRequest {
     validate();
 
     return <String, dynamic>{
-      'filters': filters.map((filter) => filter.toJson()).toList(growable: false),
+      'filters': filters
+          .map((filter) => filter.toJson())
+          .toList(growable: false),
       'sorts': sorts.map((sort) => sort.toJson()).toList(growable: false),
       'offset': offset,
       'limit': limit,
@@ -94,13 +99,19 @@ class QueryRequest {
       );
     }
     if (filters.length > maximumFilters) {
-      throw ArgumentError('A query cannot contain more than $maximumFilters filters.');
+      throw ArgumentError(
+        'A query cannot contain more than $maximumFilters filters.',
+      );
     }
     if (sorts.length > maximumSorts) {
-      throw ArgumentError('A query cannot contain more than $maximumSorts sort fields.');
+      throw ArgumentError(
+        'A query cannot contain more than $maximumSorts sort fields.',
+      );
     }
     if (search != null && search!.trim().length > maximumSearchLength) {
-      throw ArgumentError('search cannot exceed $maximumSearchLength characters.');
+      throw ArgumentError(
+        'search cannot exceed $maximumSearchLength characters.',
+      );
     }
     if (select.isNotEmpty) {
       throw UnsupportedError(
@@ -108,19 +119,38 @@ class QueryRequest {
       );
     }
     if (pageToken != null) {
-      if (pageToken!.trim().isEmpty) {
-        throw ArgumentError('pageToken cannot be empty.');
+      if (!DatabaseContractValidation.isValidPageToken(pageToken)) {
+        throw ArgumentError.value(
+          pageToken,
+          'pageToken',
+          'Must be a non-empty URL-safe Base64 token without padding.',
+        );
       }
       if (pageToken!.length > maximumPageTokenLength) {
-        throw ArgumentError('pageToken cannot exceed $maximumPageTokenLength characters.');
+        throw ArgumentError(
+          'pageToken cannot exceed $maximumPageTokenLength characters.',
+        );
       }
       if (offset != 0 || sorts.isNotEmpty) {
-        throw ArgumentError('pageToken requires offset=0 and the default sort.');
+        throw ArgumentError(
+          'pageToken requires offset=0 and the default sort.',
+        );
       }
     }
 
+    var disjunctions = 1;
     for (final filter in filters) {
       filter.validate();
+      if (filter.operator == QueryOperator.inList ||
+          filter.operator == QueryOperator.arrayContainsAny) {
+        final operands = filter.value as List;
+        disjunctions *= operands.length;
+        if (disjunctions > maximumDisjunctions) {
+          throw ArgumentError(
+            'The query expands to more than $maximumDisjunctions disjunctions. Reduce In and ArrayContainsAny combinations.',
+          );
+        }
+      }
     }
     for (final sort in sorts) {
       sort.validate();

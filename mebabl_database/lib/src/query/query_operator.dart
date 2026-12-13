@@ -1,3 +1,4 @@
+/// JSON document query operators supported by the Babilo Database API.
 enum QueryOperator {
   equal,
   notEqual,
@@ -8,4 +9,8 @@ enum QueryOperator {
   contains,
   startsWith,
   endsWith,
+  arrayContains,
+  arrayContainsAny,
+  inList,
+  notIn,
 }

@@ -34,7 +34,9 @@ class CollectionsService {
     }
 
     final collections = raw
-        .map((item) => Collection.fromJson(_readObject(item, 'collection item')))
+        .map(
+          (item) => Collection.fromJson(_readObject(item, 'collection item')),
+        )
         .toList(growable: false);
 
     final seenCodes = <String>{};
@@ -100,7 +102,9 @@ class CollectionsService {
     try {
       return Map<String, dynamic>.from(value);
     } on TypeError {
-      throw FormatException('$context response must use string property names.');
+      throw FormatException(
+        '$context response must use string property names.',
+      );
     }
   }
 }

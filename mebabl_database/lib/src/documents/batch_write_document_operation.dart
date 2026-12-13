@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../common/database_contract_validation.dart';
+
 /// A single mutation in an atomic document batch.
 ///
 /// Use [BatchWriteDocumentOperation.create], [update], or [delete] so the
@@ -99,7 +101,7 @@ class BatchWriteDocumentOperation {
       throw ArgumentError.value(value, 'key', 'Cannot be empty.');
     }
     if (normalized.length > maximumKeyLength ||
-        _containsControlCharacters(normalized)) {
+        DatabaseContractValidation.containsControlCharacters(normalized)) {
       throw ArgumentError.value(
         value,
         'key',
@@ -110,19 +112,18 @@ class BatchWriteDocumentOperation {
   }
 
   static String _normalizeId(String? value, String name) {
-    final normalized = value?.trim();
-    if (normalized == null || normalized.isEmpty) {
+    if (value == null) {
       throw ArgumentError.value(value, name, 'Cannot be empty.');
     }
-    return normalized;
+    return DatabaseContractValidation.normalizeGuid(value, name);
   }
 
   static int _validateVersion(int? value) {
-    if (value == null || value < 1) {
+    if (value == null || value < 1 || value >= 0x7fffffff) {
       throw ArgumentError.value(
         value,
         'expectedVersion',
-        'Must be a positive integer.',
+        'Must be a positive 32-bit integer below the maximum version.',
       );
     }
     return value;
@@ -143,9 +144,6 @@ class BatchWriteDocumentOperation {
       throw FormatException('Document data is not JSON serializable: $error');
     }
   }
-
-  static bool _containsControlCharacters(String value) =>
-      value.contains(RegExp(r'[\x00-\x1F\x7F]'));
 }
 
 /// Operation names used by the Mebabl Database batch API.
