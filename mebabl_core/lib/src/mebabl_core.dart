@@ -30,6 +30,7 @@ class MebablCore {
 
   MebablApplicationAuthInterceptor? _applicationAuthInterceptor;
   MebablAuthInterceptor? _userAuthInterceptor;
+  Future<String?> Function()? _validUserAccessTokenLoader;
 
   MebablCore._({
     required this.config,
@@ -178,6 +179,7 @@ class MebablCore {
   void addAuthInterceptor({
     required Future<String?> Function() getValidAccessToken,
   }) {
+    _validUserAccessTokenLoader = getValidAccessToken;
     final previous = _userAuthInterceptor;
     if (previous != null) {
       http.removeInterceptor(previous);
@@ -193,9 +195,22 @@ class MebablCore {
   /// Removes the configured User JWT interceptor.
   void removeAuthInterceptor() {
     final previous = _userAuthInterceptor;
-    if (previous == null) return;
+    if (previous == null) {
+      _validUserAccessTokenLoader = null;
+      return;
+    }
     http.removeInterceptor(previous);
     _userAuthInterceptor = null;
+    _validUserAccessTokenLoader = null;
+  }
+
+  /// Returns a fresh User JWT using the same provider installed in the HTTP
+  /// interceptor. Realtime transports use this callback for initial connection
+  /// and automatic reconnect so they cannot silently reuse an expired token.
+  Future<String?> getValidUserAccessToken() async {
+    final loader = _validUserAccessTokenLoader;
+    if (loader != null) return loader();
+    return tokenStorage.getAccessToken();
   }
 
   /// Closes the HTTP client. Securely stored tokens are not deleted.

@@ -21,7 +21,8 @@ class MebablAuthInterceptor extends Interceptor {
     RequestInterceptorHandler handler,
   ) async {
     final mode = options.extra[MebablHttpClient.authModeExtraKey];
-    if (mode != MebablAuthMode.user) {
+    if (mode != MebablAuthMode.user ||
+        options.extra[MebablHttpClient.apiRequestExtraKey] != true) {
       handler.next(options);
       return;
     }

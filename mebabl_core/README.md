@@ -1,4 +1,4 @@
-# mebabl_core 1.4.0
+# mebabl_core 1.6.1
 
 Core infrastructure for the Babilo Flutter SDK. A Project is the ownership and identity boundary; each configured Application is a client context within that Project.
 
@@ -102,6 +102,21 @@ Request and response bodies are not printed by Core.
 - `Project` is the ownership and identity boundary.
 - `AccountId` is the canonical user identity shared across client Applications in the Project.
 - `ApplicationUserId` identifies this Account projection inside the configured Application.
-- `ApplicationId` and `PlatformId` identify the client context; they do not replace `AccountId`.
+- `ApplicationId` and `PlatformId` identify the configured client context; they do not replace `AccountId`.
+- The backend derives trusted `ProjectId` and `ApplicationId` from validated JWT claims. Client-supplied scope headers are never authoritative.
 
 The Application JWT remains limited to public SDK endpoints such as registration and login. The Account access token is attached only to requests using `MebablAuthMode.user`.
+
+
+## Unified API transport contract (1.5.0)
+
+`MebablHttpClient` automatically adds an `X-Request-ID` correlation value to requests sent to the configured API origin. The backend derives Project and Application scope from validated JWT claims; Core does not send client-controlled Application or Platform scope headers. Authentication headers are stripped before the selected `MebablAuthMode` interceptor attaches the appropriate credential. Core does not forward correlation or bearer credentials to a different storage/CDN origin. The API echoes the request ID in the `X-Request-ID` response header and includes it in normalized error bodies when available.
+
+Use `core.http.resolveUrl(value)` for URLs returned by API DTOs. It resolves root-relative API paths against the configured API origin, path-relative values beneath `baseUrl`, and preserves absolute HTTP(S) signed media URLs. It rejects non-HTTP schemes and network-path references.
+
+`MebablException` continues to expose `statusCode`, `message`, and the transport `code`. It additionally exposes `serverCode`, `requestId`, and field-keyed `validationErrors`, so application code can branch on stable machine codes instead of localized messages.
+
+
+## Multipart uploads and isolated transports
+
+`MebablHttpClient.postMultipart` supports `onSendProgress` while retaining the selected authentication mode and Core error normalization. `toMebablException` can normalize a `DioException` raised by a separately configured transport, such as a signed media delivery client.

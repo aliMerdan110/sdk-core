@@ -19,8 +19,9 @@ class MebablApplicationAuthInterceptor extends Interceptor {
   });
 
   bool _requiresApplicationToken(RequestOptions options) {
-    return options.extra[MebablHttpClient.authModeExtraKey] ==
-        MebablAuthMode.application;
+    return options.extra[MebablHttpClient.apiRequestExtraKey] == true &&
+        options.extra[MebablHttpClient.authModeExtraKey] ==
+            MebablAuthMode.application;
   }
 
   @override
