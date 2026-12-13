@@ -685,8 +685,5 @@ class _HubSubscription {
   final List<Object> args;
   int references;
 
-  _HubSubscription({
-    required this.method,
-    required this.args,
-  }) : references = 1;
+  _HubSubscription({required this.method, required this.args}) : references = 1;
 }

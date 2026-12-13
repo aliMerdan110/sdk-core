@@ -1280,7 +1280,8 @@ class DatabaseOfflineEngine with WidgetsBindingObserver {
       if (left.length != right.length) return false;
       final leftKeys = left.keys.map((key) => key.toString()).toSet();
       final rightKeys = right.keys.map((key) => key.toString()).toSet();
-      if (!leftKeys.containsAll(rightKeys) || !rightKeys.containsAll(leftKeys)) {
+      if (!leftKeys.containsAll(rightKeys) ||
+          !rightKeys.containsAll(leftKeys)) {
         return false;
       }
       for (final key in leftKeys) {

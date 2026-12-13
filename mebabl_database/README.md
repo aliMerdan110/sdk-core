@@ -27,7 +27,7 @@ Collections are addressed by a stable code such as `user_profiles`. The backend 
 
 ```yaml
 dependencies:
-  mebabl_database: ^1.9.3
+  mebabl_database: ^1.4.0
   mebabl_core: ^1.6.1
 ```
 

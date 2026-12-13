@@ -1,6 +1,6 @@
 name: mebabl_database
 description: A Flutter SDK for Mebabl project-scoped document database services with queries, field transforms, optimistic concurrency, and atomic cross-collection transactions.
-version: 1.9.3
+version: 1.4.0
 repository: https://github.com/aliMerdan110/Mebabl.Sdk
 homepage: https://mebabl.com
 issue_tracker: https://github.com/aliMerdan110/Mebabl.Sdk/issues
@@ -14,11 +14,11 @@ dependencies:
     sdk: flutter
   mebabl_core: ^1.6.1
   signalr_hub: 2.3.0
-  connectivity_plus: 6.1.5
-  path: 1.9.1
-  path_provider: 2.1.5
-  sembast: 3.8.5+1
-  sembast_web: 2.4.2
+  connectivity_plus: ^6.1.5
+  path: ^1.9.1
+  path_provider: ^2.1.5
+  sembast: ^3.8.5+1
+  sembast_web: ^2.4.2
 
 dev_dependencies:
   flutter_test:
