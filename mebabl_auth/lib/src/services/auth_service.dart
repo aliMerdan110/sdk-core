@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:mebabl_core/mebabl_core.dart';
@@ -10,11 +11,11 @@ import '../models/register_request.dart';
 import '../models/register_response.dart';
 import '../models/session_manager.dart';
 
-/// User authentication for Mebabl applications.
+/// Project Account authentication in the configured client Application.
 ///
-/// Application authentication is handled by [MebablCore]. This service owns
-/// the user access/refresh-token pair and always selects the correct auth mode
-/// for each endpoint.
+/// [AuthUser.accountId] is the stable Project identity;
+/// [AuthUser.applicationUserId] is the current Application projection.
+/// Application authentication is handled by [MebablCore].
 class MebablAuthService implements MebablAuthProvider {
   static const String registerEndpoint = '/api/sdk/auth/register';
   static const String loginEndpoint = '/api/sdk/auth/login';
@@ -34,6 +35,8 @@ class MebablAuthService implements MebablAuthProvider {
   late final MebablSessionManager session;
   Future<MebablRefreshResponse>? _refreshFuture;
   MebablRefreshResponse? _lastRefreshResponse;
+  int _sessionGeneration = 0;
+  Future<void> _storageMutationQueue = Future<void>.value();
 
   MebablAuthService({
     required this.core,
@@ -48,6 +51,12 @@ class MebablAuthService implements MebablAuthProvider {
   Stream<AuthUser?> get authStateChanges => session.authStateChanges;
 
   Stream<MebablAuthStateChanged> get authStateEvents => session.authStateEvents;
+
+  /// Monotonic identity for the locally active session.
+  ///
+  /// Session hydration uses this value to ignore responses started by an
+  /// earlier login or logout operation.
+  int get sessionGeneration => _sessionGeneration;
 
   Future<void> initialize() => session.initialize();
 
@@ -77,11 +86,14 @@ class MebablAuthService implements MebablAuthProvider {
       'Invalid register response.',
     );
 
-    await _storeSession(result);
+    final sessionGeneration = await _storeSession(result);
+    if (sessionGeneration != _sessionGeneration) {
+      throw _sessionChangedDuringRefresh();
+    }
     session.signedIn(
       AuthUser(
         accountId: result.accountId,
-        userId: result.userId,
+        applicationUserId: result.applicationUserId,
         applicationId: core.config.applicationId,
         email: email.trim(),
         username: username.trim(),
@@ -89,18 +101,37 @@ class MebablAuthService implements MebablAuthProvider {
         permissions: const [],
       ),
     );
-    await _tryLoadCurrentUser();
+    await _tryLoadCurrentUser(expectedGeneration: sessionGeneration);
     return result;
   }
 
+  /// Signs in with either the Project email address or the username reserved
+  /// inside the configured Application. Exactly one identifier may be supplied.
+  /// The [email] argument remains available for source compatibility.
   Future<MebablLoginResponse> login({
-    required String email,
+    String? email,
+    String? username,
+    String? identifier,
     required String password,
   }) async {
+    final suppliedIdentifiers = [identifier, email, username]
+        .map((value) => value?.trim() ?? '')
+        .where((value) => value.isNotEmpty)
+        .toList(growable: false);
+
+    if (suppliedIdentifiers.length != 1) {
+      throw ArgumentError(
+        'Provide exactly one of identifier, email, or username.',
+      );
+    }
+
+    final signInIdentifier = suppliedIdentifiers.single;
+    final isEmail = signInIdentifier.contains('@');
+
     final response = await core.http.post<Map<String, dynamic>>(
       loginEndpoint,
       data: {
-        'email': email.trim(),
+        'identifier': signInIdentifier,
         'password': password,
       },
       authMode: MebablAuthMode.application,
@@ -111,19 +142,22 @@ class MebablAuthService implements MebablAuthProvider {
       'Invalid login response.',
     );
 
-    await _storeSession(result);
+    final sessionGeneration = await _storeSession(result);
+    if (sessionGeneration != _sessionGeneration) {
+      throw _sessionChangedDuringRefresh();
+    }
     session.signedIn(
       AuthUser(
         accountId: result.accountId,
-        userId: result.userId,
+        applicationUserId: result.applicationUserId,
         applicationId: core.config.applicationId,
-        email: email.trim(),
-        username: '',
+        email: isEmail ? signInIdentifier : '',
+        username: isEmail ? '' : signInIdentifier,
         roles: const [],
         permissions: const [],
       ),
     );
-    await _tryLoadCurrentUser();
+    await _tryLoadCurrentUser(expectedGeneration: sessionGeneration);
     return result;
   }
 
@@ -156,7 +190,7 @@ class MebablAuthService implements MebablAuthProvider {
 
   Future<String?> getAccessToken() => core.tokenStorage.getAccessToken();
 
-  /// Returns a non-expired User JWT, rotating the refresh token when needed.
+  /// Returns a non-expired Account-session JWT, rotating the refresh token when needed.
   /// Returns null when there is no locally stored user session.
   @override
   Future<String?> getValidAccessToken() async {
@@ -235,7 +269,13 @@ class MebablAuthService implements MebablAuthProvider {
   }
 
   Future<MebablRefreshResponse> _requestRefresh() async {
+    final generation = _sessionGeneration;
     final refreshToken = await core.tokenStorage.getRefreshToken();
+
+    if (generation != _sessionGeneration) {
+      throw _sessionChangedDuringRefresh();
+    }
+
     if (refreshToken == null || refreshToken.isEmpty) {
       await clearLocalSession();
       throw const MebablException(
@@ -259,17 +299,29 @@ class MebablAuthService implements MebablAuthProvider {
       }
 
       final result = MebablRefreshResponse.fromJson(data);
-      await core.tokenStorage.saveTokens(
-        accessToken: result.accessToken,
-        refreshToken: result.refreshToken,
-      );
+      await _enqueueStorageMutation(() async {
+        if (generation != _sessionGeneration) {
+          throw _sessionChangedDuringRefresh();
+        }
+        await core.tokenStorage.saveTokens(
+          accessToken: result.accessToken,
+          refreshToken: result.refreshToken,
+        );
+      });
+
+      // A logout, password change, password reset, or newer sign-in may have
+      // superseded this network operation while it was in flight. Never return
+      // its token to an interceptor after that session transition.
+      if (generation != _sessionGeneration) {
+        throw _sessionChangedDuringRefresh();
+      }
+
       _lastRefreshResponse = result;
       return result;
     } on MebablException catch (error) {
-      // Only definitive credential rejection destroys the local session.
-      // Network errors, timeouts, and server failures leave it available for
-      // a later retry.
-      if (error.isUnauthorized) {
+      // Only reject and clear the session that issued this refresh token.
+      // A stale 401 must never erase a newer sign-in that completed meanwhile.
+      if (error.isUnauthorized && generation == _sessionGeneration) {
         await clearLocalSession();
       }
       rethrow;
@@ -279,6 +331,25 @@ class MebablAuthService implements MebablAuthProvider {
         cause: error,
       );
     }
+  }
+
+  MebablException _sessionChangedDuringRefresh() => const MebablException(
+        message: 'The authentication session changed during token refresh. '
+            'Retry the request.',
+        statusCode: 409,
+      );
+
+  Future<void> _enqueueStorageMutation(Future<void> Function() operation) {
+    final completer = Completer<void>();
+    _storageMutationQueue = _storageMutationQueue.then((_) async {
+      try {
+        await operation();
+        completer.complete();
+      } catch (error, stackTrace) {
+        completer.completeError(error, stackTrace);
+      }
+    });
+    return completer.future;
   }
 
   Future<AuthUser> me() async {
@@ -294,10 +365,18 @@ class MebablAuthService implements MebablAuthProvider {
       );
     }
 
-    return AuthUser.fromJson(
-      data,
-      fallbackApplicationId: core.config.applicationId,
-    );
+    try {
+      return AuthUser.fromJson(
+        data,
+        fallbackApplicationId: core.config.applicationId,
+      );
+    } on FormatException catch (error) {
+      throw MebablException(
+        message: 'The current-user endpoint returned an invalid response.',
+        statusCode: 502,
+        cause: error,
+      );
+    }
   }
 
   Future<bool> isAuthenticated() async {
@@ -306,11 +385,34 @@ class MebablAuthService implements MebablAuthProvider {
   }
 
   Future<void> logout() async {
+    // Capture the session this logout was requested for. A concurrent sign-in
+    // creates a newer generation and must never be revoked or cleared by this
+    // older operation.
+    final expectedGeneration = _sessionGeneration;
+
     try {
+      // Wait for a rotation already in progress before reading the token pair.
+      // Otherwise logout could revoke the old token while a parallel refresh
+      // successfully creates a new server session.
+      final pendingRefresh = _refreshFuture;
+      if (pendingRefresh != null) {
+        try {
+          await pendingRefresh;
+        } on MebablException {
+          // Logout still clears the matching local session when refresh cannot
+          // complete. The server session will expire if it cannot be revoked.
+        }
+      }
+
+      if (expectedGeneration != _sessionGeneration) return;
+
       // Resolve an expired access token first. The logout command must contain
       // the currently active refresh token after any automatic rotation.
       await getValidAccessToken();
+      if (expectedGeneration != _sessionGeneration) return;
+
       final refreshToken = await core.tokenStorage.getRefreshToken();
+      if (expectedGeneration != _sessionGeneration) return;
 
       if (refreshToken != null && refreshToken.isNotEmpty) {
         await core.http.post<void>(
@@ -320,14 +422,32 @@ class MebablAuthService implements MebablAuthProvider {
         );
       }
     } finally {
-      await clearLocalSession();
+      await clearLocalSessionIfCurrent(expectedGeneration);
     }
   }
 
   Future<void> clearLocalSession() async {
+    // Increment before awaiting storage so in-flight refresh requests become
+    // stale immediately and cannot write tokens back after logout.
+    final generation = ++_sessionGeneration;
     _lastRefreshResponse = null;
-    await core.tokenStorage.clear();
-    session.signedOutLocal();
+    await _enqueueStorageMutation(core.tokenStorage.clear);
+
+    // A new sign-in may have completed while secure storage was being cleared.
+    // Never publish a stale signed-out state over that newer session.
+    if (generation == _sessionGeneration) {
+      session.signedOutLocal();
+    }
+  }
+
+  /// Clears credentials only when [expectedGeneration] is still current.
+  ///
+  /// This is used by session hydration to prevent a stale 401 response from an
+  /// older request from clearing a newer sign-in.
+  Future<bool> clearLocalSessionIfCurrent(int expectedGeneration) async {
+    if (expectedGeneration != _sessionGeneration) return false;
+    await clearLocalSession();
+    return _sessionGeneration == expectedGeneration + 1;
   }
 
   Future<String> forgotPassword({required String email}) async {
@@ -346,6 +466,7 @@ class MebablAuthService implements MebablAuthProvider {
     required String token,
     required String newPassword,
   }) async {
+    final expectedGeneration = _sessionGeneration;
     final response = await core.http.post<Map<String, dynamic>>(
       resetPasswordEndpoint,
       data: {
@@ -354,10 +475,15 @@ class MebablAuthService implements MebablAuthProvider {
       },
       authMode: MebablAuthMode.none,
     );
-    return _readMessage(
+    final message = _readMessage(
       response.data,
       fallback: 'Password has been reset successfully.',
     );
+
+    // The backend changes the Account security stamp and revokes all of its
+    // Project sessions after a successful password reset.
+    await clearLocalSessionIfCurrent(expectedGeneration);
+    return message;
   }
 
   Future<String> verifyEmail({required String token}) async {
@@ -387,6 +513,7 @@ class MebablAuthService implements MebablAuthProvider {
     required String currentPassword,
     required String newPassword,
   }) async {
+    final expectedGeneration = _sessionGeneration;
     await core.http.post<void>(
       changePasswordEndpoint,
       data: {
@@ -395,6 +522,10 @@ class MebablAuthService implements MebablAuthProvider {
       },
       authMode: MebablAuthMode.user,
     );
+
+    // The backend revokes every AccountSession when the password changes.
+    // Clear only the session whose credentials authorized this operation.
+    await clearLocalSessionIfCurrent(expectedGeneration);
   }
 
   Future<void> dispose() async {
@@ -402,19 +533,34 @@ class MebablAuthService implements MebablAuthProvider {
     await session.dispose();
   }
 
-  Future<void> _storeSession(MebablLoginResponse result) async {
+  Future<int> _storeSession(MebablLoginResponse result) async {
+    final generation = ++_sessionGeneration;
     _lastRefreshResponse = null;
-    await core.tokenStorage.saveTokens(
-      accessToken: result.accessToken,
-      refreshToken: result.refreshToken,
-    );
+    await _enqueueStorageMutation(() async {
+      if (generation != _sessionGeneration) {
+        throw _sessionChangedDuringRefresh();
+      }
+      await core.tokenStorage.saveTokens(
+        accessToken: result.accessToken,
+        refreshToken: result.refreshToken,
+      );
+    });
+    return generation;
   }
 
-  Future<void> _tryLoadCurrentUser() async {
+  Future<void> _tryLoadCurrentUser({required int expectedGeneration}) async {
+    if (expectedGeneration != _sessionGeneration) return;
+
     try {
       final user = await me();
-      session.signedIn(user);
+      if (expectedGeneration == _sessionGeneration) {
+        session.signedIn(user);
+      }
     } on MebablException catch (error) {
+      // A late response from a prior login must not clear or overwrite a newer
+      // session that was established while /me was in flight.
+      if (expectedGeneration != _sessionGeneration) return;
+
       if (error.isUnauthorized) {
         await clearLocalSession();
         rethrow;

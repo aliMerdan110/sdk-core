@@ -47,8 +47,12 @@ class MebablSessionManager {
   }
 
   Future<void> _initializeInternal() async {
+    final expectedGeneration = auth.sessionGeneration;
+
     try {
       final accessToken = await auth.getValidAccessToken();
+      if (expectedGeneration != auth.sessionGeneration) return;
+
       if (accessToken == null || accessToken.isEmpty) {
         _setUser(null);
         _initialized = true;
@@ -56,13 +60,15 @@ class MebablSessionManager {
       }
 
       final user = await auth.me();
+      if (expectedGeneration != auth.sessionGeneration) return;
+
       _setUser(user);
       _initialized = true;
     } on MebablException catch (error) {
+      if (expectedGeneration != auth.sessionGeneration) return;
+
       if (error.isUnauthorized) {
-        await auth.clearLocalSession();
-        _setUser(null);
-        _initialized = true;
+        await auth.clearLocalSessionIfCurrent(expectedGeneration);
         return;
       }
 
@@ -72,21 +78,36 @@ class MebablSessionManager {
   }
 
   Future<AuthUser?> reload() async {
+    final expectedGeneration = auth.sessionGeneration;
+
     try {
       final accessToken = await auth.getValidAccessToken();
+      if (expectedGeneration != auth.sessionGeneration) {
+        return _currentUser;
+      }
+
       if (accessToken == null || accessToken.isEmpty) {
         _setUser(null);
+        _initialized = true;
         return null;
       }
 
       final user = await auth.me();
+      if (expectedGeneration != auth.sessionGeneration) {
+        return _currentUser;
+      }
+
       _setUser(user);
+      _initialized = true;
       return user;
     } on MebablException catch (error) {
+      if (expectedGeneration != auth.sessionGeneration) {
+        return _currentUser;
+      }
+
       if (error.isUnauthorized) {
-        await auth.clearLocalSession();
-        _setUser(null);
-        return null;
+        await auth.clearLocalSessionIfCurrent(expectedGeneration);
+        return _currentUser;
       }
       rethrow;
     }
