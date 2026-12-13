@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -33,8 +32,20 @@ class MebablStorageService {
   final bool _ownsDeliveryDio;
 
   MebablStorageService({required this.core, Dio? deliveryClient})
-      : _deliveryDio = deliveryClient ?? Dio(),
-        _ownsDeliveryDio = deliveryClient == null;
+    : _deliveryDio = deliveryClient ?? Dio(),
+      _ownsDeliveryDio = deliveryClient == null {
+    // Delivery links are bearer URLs. Never forward Core credentials or request
+    // context to the CDN/API content host, including from an injected Dio client.
+    _removeSensitiveDeliveryHeaders(_deliveryDio.options.headers);
+    _deliveryDio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          _removeSensitiveDeliveryHeaders(options.headers);
+          handler.next(options);
+        },
+      ),
+    );
+  }
 
   /// Releases the isolated delivery client owned by this service.
   /// Call when the service is no longer used. The Core SDK client is not closed.
@@ -42,7 +53,25 @@ class MebablStorageService {
     if (_ownsDeliveryDio) _deliveryDio.close(force: true);
   }
 
-  /// Uploads an image, video, audio file, or supported document to Project Media.
+  static void _removeSensitiveDeliveryHeaders(Map<String, dynamic> headers) {
+    const names = {
+      'authorization',
+      'proxy-authorization',
+      'cookie',
+      'cookie2',
+      'x-application-id',
+      'x-platform-id',
+      'x-request-id',
+    };
+    final matches = headers.keys
+        .where((key) => names.contains(key.toLowerCase()))
+        .toList(growable: false);
+    for (final key in matches) {
+      headers.remove(key);
+    }
+  }
+
+  /// Uploads an image or video to Project Media.
   ///
   /// The server selects the Project's default bucket and generates all physical
   /// storage keys. No bucket, path, provider, or object key is supplied by the
@@ -57,7 +86,11 @@ class MebablStorageService {
   }) async {
     final normalizedPath = filePath.trim();
     if (normalizedPath.isEmpty) {
-      throw ArgumentError.value(filePath, 'filePath', 'A local file path is required.');
+      throw ArgumentError.value(
+        filePath,
+        'filePath',
+        'A local file path is required.',
+      );
     }
 
     final resolvedName = _resolveFileName(normalizedPath, fileName);
@@ -93,7 +126,10 @@ class MebablStorageService {
     _validateUploadSize(bytes.length);
 
     final normalizedName = _validateFileName(fileName);
-    final resolvedContentType = _resolveContentType(normalizedName, contentType);
+    final resolvedContentType = _resolveContentType(
+      normalizedName,
+      contentType,
+    );
     final file = MultipartFile.fromBytes(
       bytes,
       filename: normalizedName,
@@ -114,16 +150,15 @@ class MebablStorageService {
     CancelToken? cancelToken,
   }) async {
     final id = _requireGuid(mediaId, 'mediaId');
-    try {
-      final response = await core.http.dio.get<Object?>(
-        '$basePath/$id',
-        cancelToken: cancelToken,
-        options: _userOptions(),
-      );
-      return MebablMediaAsset.fromJson(_requireMap(response.data));
-    } on DioException catch (error) {
-      throw _mapDioException(error);
-    }
+    final response = await core.http.get<Object?>(
+      '$basePath/$id',
+      cancelToken: cancelToken,
+      authMode: MebablAuthMode.user,
+    );
+    return MebablMediaAsset.fromJson(
+      _requireMap(response.data),
+      resolveUrl: _resolveContentUrl,
+    );
   }
 
   /// Lists MediaAssets visible in the authenticated user's Project.
@@ -146,23 +181,22 @@ class MebablStorageService {
       );
     }
 
-    try {
-      final response = await core.http.dio.get<Object?>(
-        basePath,
-        queryParameters: {
-          'page': page,
-          'pageSize': pageSize,
-          if (kind != null) 'kind': kind.value,
-          if (status != null) 'status': status.value,
-          if (visibility != null) 'visibility': visibility.value,
-        },
-        cancelToken: cancelToken,
-        options: _userOptions(),
-      );
-      return MebablMediaAssetPage.fromJson(_requireMap(response.data));
-    } on DioException catch (error) {
-      throw _mapDioException(error);
-    }
+    final response = await core.http.get<Object?>(
+      basePath,
+      queryParameters: {
+        'page': page,
+        'pageSize': pageSize,
+        if (kind != null) 'kind': kind.value,
+        if (status != null) 'status': status.value,
+        if (visibility != null) 'visibility': visibility.value,
+      },
+      cancelToken: cancelToken,
+      authMode: MebablAuthMode.user,
+    );
+    return MebablMediaAssetPage.fromJson(
+      _requireMap(response.data),
+      resolveUrl: _resolveContentUrl,
+    );
   }
 
   /// Changes the visibility of an asset. Storage Rules still govern access.
@@ -172,61 +206,75 @@ class MebablStorageService {
     CancelToken? cancelToken,
   }) async {
     final id = _requireGuid(mediaId, 'mediaId');
-    try {
-      await core.http.dio.patch<void>(
-        '$basePath/$id/visibility',
-        data: {'visibility': visibility.value},
-        cancelToken: cancelToken,
-        options: _userOptions(),
-      );
-    } on DioException catch (error) {
-      throw _mapDioException(error);
-    }
+    await core.http.patch<Object?>(
+      '$basePath/$id/visibility',
+      data: {'visibility': visibility.value},
+      cancelToken: cancelToken,
+      authMode: MebablAuthMode.user,
+    );
   }
 
   /// Creates a short-lived, server-authorized delivery URL for an original or variant.
   ///
+  /// The backend requires either a User JWT or a Public Application JWT even
+  /// though the delivery-link controller permits anonymous HTTP routing. Use
+  /// [MebablAuthMode.application] for public resources readable by public rules.
   /// Pass [MebablMediaVariantKind.hlsMasterPlaylist] for HLS video playback.
   /// Treat the returned URL as a bearer capability and do not persist or log it.
   Future<MebablMediaDeliveryLink> createDeliveryLink({
     required String mediaId,
     MebablMediaVariantKind? variantKind,
-    bool authenticated = true,
+    MebablAuthMode authMode = MebablAuthMode.user,
+    @Deprecated('Use authMode: MebablAuthMode.application for public delivery.')
+    bool? authenticated,
     CancelToken? cancelToken,
   }) async {
     final id = _requireGuid(mediaId, 'mediaId');
-    try {
-      final response = await core.http.dio.get<Object?>(
-        '$basePath/$id/delivery-link',
-        queryParameters: {
-          if (variantKind != null) 'variantKind': variantKind.value,
-        },
-        cancelToken: cancelToken,
-        options: _authOptions(authenticated: authenticated),
-      );
-      return MebablMediaDeliveryLink.fromJson(
-        _requireMap(response.data),
-        resolveUrl: resolveUrl,
-      );
-    } on DioException catch (error) {
-      throw _mapDioException(error);
-    }
+    final effectiveAuthMode = _resolveDeliveryAuthMode(
+      authMode: authMode,
+      authenticated: authenticated,
+    );
+    final response = await core.http.get<Object?>(
+      '$basePath/$id/delivery-link',
+      queryParameters: {
+        if (variantKind != null) 'variantKind': variantKind.value,
+      },
+      cancelToken: cancelToken,
+      authMode: effectiveAuthMode,
+    );
+    return MebablMediaDeliveryLink.fromJson(
+      _requireMap(response.data),
+      resolveUrl: resolveUrl,
+    );
   }
 
-  /// Resolves a backend-relative media URL against the configured API base URL.
-  Uri resolveUrl(String contentUrl) {
-    final normalized = contentUrl.trim();
-    if (normalized.isEmpty) {
-      throw ArgumentError.value(contentUrl, 'contentUrl', 'A content URL is required.');
+  /// Resolves a backend-relative URL using Core's validated HTTP(S) resolver.
+  /// Absolute signed CDN URLs are preserved; unsafe schemes and network-path
+  /// references are rejected by Core.
+  Uri resolveUrl(String contentUrl) => core.http.resolveUrl(contentUrl);
+
+  String _resolveContentUrl(String contentUrl) =>
+      resolveUrl(contentUrl).toString();
+
+  MebablAuthMode _resolveDeliveryAuthMode({
+    required MebablAuthMode authMode,
+    required bool? authenticated,
+  }) {
+    // Backward compatibility: false historically meant public delivery. The
+    // backend requires a Public Application JWT, not an anonymous request.
+    final effective = authenticated == null
+        ? authMode
+        : authenticated
+        ? MebablAuthMode.user
+        : MebablAuthMode.application;
+    if (effective == MebablAuthMode.none) {
+      throw ArgumentError.value(
+        effective,
+        'authMode',
+        'Media delivery-link issuance requires a User or Public Application JWT.',
+      );
     }
-    final uri = Uri.parse(normalized);
-    if (uri.hasScheme) {
-      if (uri.scheme != 'http' && uri.scheme != 'https') {
-        throw ArgumentError.value(contentUrl, 'contentUrl', 'Only HTTP and HTTPS URLs are supported.');
-      }
-      return uri;
-    }
-    return Uri.parse(core.config.baseUrl).resolve(normalized);
+    return effective;
   }
 
   /// Downloads an original or generated variant into memory.
@@ -235,13 +283,18 @@ class MebablStorageService {
     required String mediaId,
     MebablMediaVariantKind? variantKind,
     String? range,
-    bool authenticated = true,
+    MebablAuthMode authMode = MebablAuthMode.user,
+    @Deprecated('Use authMode: MebablAuthMode.application for public delivery.')
+    bool? authenticated,
     CancelToken? cancelToken,
   }) async {
     final link = await createDeliveryLink(
       mediaId: mediaId,
       variantKind: variantKind,
-      authenticated: authenticated,
+      authMode: _resolveDeliveryAuthMode(
+        authMode: authMode,
+        authenticated: authenticated,
+      ),
       cancelToken: cancelToken,
     );
     final headers = _rangeHeader(range);
@@ -249,15 +302,12 @@ class MebablStorageService {
       final response = await _deliveryDio.getUri<List<int>>(
         link.url,
         cancelToken: cancelToken,
-        options: Options(
-          responseType: ResponseType.bytes,
-          headers: headers,
-        ),
+        options: Options(responseType: ResponseType.bytes, headers: headers),
       );
       final data = response.data;
       return data == null ? Uint8List(0) : Uint8List.fromList(data);
     } on DioException catch (error) {
-      throw _mapDioException(error);
+      throw core.http.toMebablException(error);
     }
   }
 
@@ -266,13 +316,18 @@ class MebablStorageService {
     required String mediaId,
     MebablMediaVariantKind? variantKind,
     String? range,
-    bool authenticated = true,
+    MebablAuthMode authMode = MebablAuthMode.user,
+    @Deprecated('Use authMode: MebablAuthMode.application for public delivery.')
+    bool? authenticated,
     CancelToken? cancelToken,
   }) async {
     final link = await createDeliveryLink(
       mediaId: mediaId,
       variantKind: variantKind,
-      authenticated: authenticated,
+      authMode: _resolveDeliveryAuthMode(
+        authMode: authMode,
+        authenticated: authenticated,
+      ),
       cancelToken: cancelToken,
     );
     final headers = _rangeHeader(range);
@@ -296,12 +351,14 @@ class MebablStorageService {
       return MebablMediaContentStream(
         stream: body.stream,
         contentType: response.headers.value(Headers.contentTypeHeader),
-        contentLength: int.tryParse(response.headers.value(Headers.contentLengthHeader) ?? ''),
+        contentLength: int.tryParse(
+          response.headers.value(Headers.contentLengthHeader) ?? '',
+        ),
         contentRange: response.headers.value('content-range'),
         statusCode: response.statusCode ?? 200,
       );
     } on DioException catch (error) {
-      throw _mapDioException(error);
+      throw core.http.toMebablException(error);
     }
   }
 
@@ -315,15 +372,11 @@ class MebablStorageService {
     CancelToken? cancelToken,
   }) async {
     final id = _requireGuid(mediaId, 'mediaId');
-    try {
-      await core.http.dio.delete<void>(
-        '$basePath/$id',
-        cancelToken: cancelToken,
-        options: _userOptions(),
-      );
-    } on DioException catch (error) {
-      throw _mapDioException(error);
-    }
+    await core.http.delete<Object?>(
+      '$basePath/$id',
+      cancelToken: cancelToken,
+      authMode: MebablAuthMode.user,
+    );
   }
 
   Future<MebablMediaAsset> _upload(
@@ -336,34 +389,18 @@ class MebablStorageService {
       'file': file,
       'visibility': visibility.value,
     });
-    try {
-      final response = await core.http.dio.post<Object?>(
-        '$basePath/upload',
-        data: formData,
-        cancelToken: cancelToken,
-        onSendProgress: onSendProgress,
-        options: _userOptions(contentType: Headers.multipartFormDataContentType),
-      );
-      return MebablMediaAsset.fromJson(_requireMap(response.data));
-    } on DioException catch (error) {
-      throw _mapDioException(error);
-    }
+    final response = await core.http.postMultipart<Object?>(
+      '$basePath/upload',
+      data: formData,
+      cancelToken: cancelToken,
+      onSendProgress: onSendProgress,
+      authMode: MebablAuthMode.user,
+    );
+    return MebablMediaAsset.fromJson(
+      _requireMap(response.data),
+      resolveUrl: _resolveContentUrl,
+    );
   }
-
-  Options _userOptions({String? contentType}) => _authOptions(
-        authenticated: true,
-        contentType: contentType,
-      );
-
-  Options _authOptions({
-    required bool authenticated,
-    String? contentType,
-  }) => Options(
-        contentType: contentType,
-        extra: {
-          if (authenticated) MebablHttpClient.authModeExtraKey: MebablAuthMode.user,
-        },
-      );
 
   String _resolveFileName(String filePath, String? suppliedName) {
     final candidate = suppliedName?.trim().isNotEmpty == true
@@ -390,13 +427,21 @@ class MebablStorageService {
     if (supplied != null && supplied.trim().isNotEmpty) {
       return _normalizeContentType(supplied);
     }
-    return _normalizeContentType(lookupMimeType(fileName) ?? 'application/octet-stream');
+    return _normalizeContentType(
+      lookupMimeType(fileName) ?? 'application/octet-stream',
+    );
   }
 
   String _normalizeContentType(String value) {
     final normalized = value.trim().toLowerCase();
-    if (!RegExp(r'^[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+$').hasMatch(normalized)) {
-      throw ArgumentError.value(value, 'contentType', 'A valid MIME content type is required.');
+    if (!RegExp(
+      r'^[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+$',
+    ).hasMatch(normalized)) {
+      throw ArgumentError.value(
+        value,
+        'contentType',
+        'A valid MIME content type is required.',
+      );
     }
     return normalized;
   }
@@ -414,15 +459,22 @@ class MebablStorageService {
   Map<String, dynamic>? _rangeHeader(String? value) {
     if (value == null) return null;
     final normalized = value.trim();
-    if (!RegExp(r'^bytes=\d*-\d*$').hasMatch(normalized) || normalized == 'bytes=-') {
-      throw ArgumentError.value(value, 'range', 'Use a valid HTTP byte range, e.g. bytes=0-1023.');
+    if (!RegExp(r'^bytes=\d*-\d*$').hasMatch(normalized) ||
+        normalized == 'bytes=-') {
+      throw ArgumentError.value(
+        value,
+        'range',
+        'Use a valid HTTP byte range, e.g. bytes=0-1023.',
+      );
     }
     return {'Range': normalized};
   }
 
   String _requireGuid(String value, String fieldName) {
     final normalized = value.trim();
-    if (!RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$').hasMatch(normalized)) {
+    if (!RegExp(
+      r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+    ).hasMatch(normalized)) {
       throw ArgumentError.value(value, fieldName, 'A valid GUID is required.');
     }
     return normalized;
@@ -431,70 +483,9 @@ class MebablStorageService {
   Map<String, dynamic> _requireMap(Object? value) {
     if (value is Map<String, dynamic>) return value;
     if (value is Map) return Map<String, dynamic>.from(value);
-    throw const FormatException('The Media endpoint returned an invalid response.');
-  }
-
-  MebablException _mapDioException(DioException error) {
-    final nested = error.error;
-    if (nested is MebablException) return nested;
-    final data = _decodeErrorData(error.response?.data);
-    final statusCode = error.response?.statusCode;
-    final message = _extractMessage(data) ?? _fallbackMessage(error, statusCode);
-    return MebablException(
-      message: message,
-      statusCode: statusCode,
-      data: data,
-      code: error.type.name,
-      requestPath: error.requestOptions.path,
-      cause: nested ?? error,
+    throw const FormatException(
+      'The Media endpoint returned an invalid response.',
     );
-  }
-
-  Object? _decodeErrorData(Object? data) {
-    final text = data is List<int>
-        ? utf8.decode(data, allowMalformed: true)
-        : data is String ? data : null;
-    if (text == null) return data;
-    try {
-      return jsonDecode(text);
-    } on FormatException {
-      return text;
-    }
-  }
-
-  String? _extractMessage(Object? data) {
-    if (data is! Map) return null;
-    for (final key in const ['message', 'title', 'error', 'detail']) {
-      final value = data[key];
-      if (value is String && value.trim().isNotEmpty) return value.trim();
-    }
-    return null;
-  }
-
-  String _fallbackMessage(DioException error, int? statusCode) {
-    if (statusCode != null) {
-      return switch (statusCode) {
-        401 => 'Authentication is required for this Media operation.',
-        403 => 'The Media operation was denied by Project security rules.',
-        404 => 'The Media asset or requested representation was not found.',
-        409 => 'The Media asset is still referenced or cannot be deleted in its current state.',
-        413 => 'The Media upload exceeds the server request-size limit.',
-        429 => 'Too many Media requests. Please try again later.',
-        >= 500 => 'The server could not complete the Media request.',
-        _ => 'The Media request failed with status $statusCode.',
-      };
-    }
-    return switch (error.type) {
-      DioExceptionType.connectionTimeout => 'The connection to the Babilo server timed out.',
-      DioExceptionType.sendTimeout => 'Sending the Media request timed out.',
-      DioExceptionType.receiveTimeout => 'Receiving the Media response timed out.',
-      DioExceptionType.connectionError => 'Could not connect to the Babilo server.',
-      DioExceptionType.cancel => 'The Media request was cancelled.',
-      DioExceptionType.badCertificate => 'The server certificate could not be trusted.',
-      DioExceptionType.badResponse => 'The server returned an invalid Media response.',
-      DioExceptionType.transformTimeout => 'Processing the Media response timed out.',
-      DioExceptionType.unknown => 'A network or unexpected Media error occurred.',
-    };
   }
 }
 

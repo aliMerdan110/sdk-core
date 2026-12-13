@@ -20,9 +20,14 @@ class MebablMediaDeliveryLink {
     final rawExpiry = json['expiresAtUtc'] ?? json['ExpiresAtUtc'];
     final mode = json['deliveryMode'] ?? json['DeliveryMode'];
     final cache = json['cacheControl'] ?? json['CacheControl'];
-    if (rawUrl is! String || rawUrl.trim().isEmpty ||
-        rawExpiry is! String || mode is! String || cache is! String) {
-      throw const FormatException('The media delivery link response is invalid.');
+    if (rawUrl is! String ||
+        rawUrl.trim().isEmpty ||
+        rawExpiry is! String ||
+        mode is! String ||
+        cache is! String) {
+      throw const FormatException(
+        'The media delivery link response is invalid.',
+      );
     }
     final expiry = DateTime.tryParse(rawExpiry);
     if (expiry == null) {

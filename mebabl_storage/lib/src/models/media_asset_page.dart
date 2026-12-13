@@ -16,15 +16,26 @@ class MebablMediaAssetPage {
     required this.items,
   });
 
-  factory MebablMediaAssetPage.fromJson(Map<String, dynamic> json) {
+  factory MebablMediaAssetPage.fromJson(
+    Map<String, dynamic> json, {
+    String Function(String value)? resolveUrl,
+  }) {
     final rawItems = json['items'] ?? json['Items'];
     if (rawItems is! List) {
-      throw const FormatException('The media library items collection is invalid.');
+      throw const FormatException(
+        'The media library items collection is invalid.',
+      );
     }
     final page = _requiredInt(json, 'page');
     final pageSize = _requiredInt(json, 'pageSize');
     final totalCount = _requiredInt(json, 'totalCount');
-    final totalPages = _optionalInt(json['totalPages'] ?? json['TotalPages']) ??
+    if (pageSize <= 0) {
+      throw const FormatException(
+        'The media page size must be greater than zero.',
+      );
+    }
+    final totalPages =
+        _optionalInt(json['totalPages'] ?? json['TotalPages']) ??
         (totalCount == 0 ? 0 : (totalCount / pageSize).ceil());
 
     return MebablMediaAssetPage(
@@ -33,7 +44,10 @@ class MebablMediaAssetPage {
       totalCount: totalCount,
       totalPages: totalPages,
       items: rawItems
-          .map((item) => MebablMediaAsset.fromJson(_asMap(item)))
+          .map(
+            (item) =>
+                MebablMediaAsset.fromJson(_asMap(item), resolveUrl: resolveUrl),
+          )
           .toList(growable: false),
     );
   }
@@ -47,7 +61,8 @@ int _requiredInt(Map<String, dynamic> json, String key) {
 }
 
 int? _optionalInt(Object? value) => value is num ? value.toInt() : null;
-String _pascalCase(String value) => value.isEmpty ? value : '${value[0].toUpperCase()}${value.substring(1)}';
+String _pascalCase(String value) =>
+    value.isEmpty ? value : '${value[0].toUpperCase()}${value.substring(1)}';
 
 Map<String, dynamic> _asMap(Object? value) {
   if (value is Map<String, dynamic>) return value;

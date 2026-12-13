@@ -16,8 +16,8 @@ physical cleanup.
 
 - Flutter `>=3.32.0`
 - Dart `>=3.8.1 <4.0.0`
-- `mebabl_core: ^1.4.0`
-- Babilo Platform API with Project Media phases 43–47 deployed
+- `mebabl_core: ^1.6.1`
+- Babilo Platform API with Project Media Project Media API and the Phase 53.1 Core transport contract deployed
 
 ## Initialize
 
@@ -25,12 +25,16 @@ Initialize Core and the authentication provider once, then construct the
 service:
 
 ```dart
+import 'package:mebabl_core/mebabl_core.dart';
+import 'package:mebabl_storage/mebabl_storage.dart';
+
 final core = await MebablCore.initialize();
 final media = MebablMediaService(core: core);
 ```
 
-`MebablStorageService` is an alias for `MebablMediaService` for package-name
-continuity. Both names use the same unified Media implementation.
+`MebablMediaService` is the preferred semantic name. `MebablStorageService`
+remains available for source compatibility; both use the same unified Media
+implementation and lifecycle.
 
 ## Upload
 
@@ -87,6 +91,10 @@ final details = await media.getMedia(mediaId: mediaAssetId);
 final variants = details.variants;
 ```
 
+`originalContentUrl` and variant `contentUrl` values are resolved to absolute,
+validated HTTP(S) URLs. They identify backend content routes; for protected
+content, request a short-lived delivery link before fetching or displaying it.
+
 The library is scoped to the authenticated user's Project. The SDK models only
 public media metadata; physical storage keys and provider internals are never
 exposed.
@@ -120,8 +128,26 @@ final hls = await media.createDeliveryLink(
 
 Delivery links are short-lived bearer capabilities. Do not persist them, log
 them, or expose them in analytics. Request a fresh link when needed. The SDK
-uses an isolated unauthenticated HTTP client for the returned delivery URL so
-Core's application/user authorization headers are not forwarded to a CDN host.
+uses an isolated HTTP client for the returned delivery URL so Core's
+application/user authorization headers are not forwarded to a CDN host.
+
+For content that is intentionally public under Project Media Security Rules,
+request the link with the Public Application JWT:
+
+```dart
+import 'package:mebabl_core/mebabl_core.dart';
+
+final publicDelivery = await media.createDeliveryLink(
+  mediaId: publicMediaAssetId,
+  authMode: MebablAuthMode.application,
+);
+```
+
+Private/user-owned media should use the default `MebablAuthMode.user`. The
+backend does not issue a delivery ticket to an anonymous request; it requires
+either a User JWT or a valid Public Application JWT. The old
+`authenticated: false` parameter remains temporarily supported and now maps
+to `MebablAuthMode.application` rather than an anonymous request.
 
 For in-memory downloads:
 
@@ -178,6 +204,6 @@ object or manufacture a storage key from the client.
 | `deleteMedia` | `DELETE /api/sdk/media/{mediaId}` |
 
 All library and mutation operations use the Application User JWT. Delivery-link
-requests use the User JWT by default; set `authenticated: false` only when the
-Core client is configured to use a public Application token and the media is
-readable under public rules.
+requests use the User JWT by default. Public delivery-link requests use
+`MebablAuthMode.application` and are still subject to public Storage Rules and
+parent-resource access checks.

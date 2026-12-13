@@ -10,7 +10,8 @@ void main() {
         'deliveryMode': 'api',
         'cacheControl': 'private, no-store',
       },
-      resolveUrl: (value) => Uri.parse('https://api.example.test').resolve(value),
+      resolveUrl: (value) =>
+          Uri.parse('https://api.example.test').resolve(value),
     );
 
     expect(link.url.host, 'api.example.test');

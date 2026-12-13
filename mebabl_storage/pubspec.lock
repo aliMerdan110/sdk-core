@@ -212,10 +212,10 @@ packages:
     dependency: "direct main"
     description:
       name: mebabl_core
-      sha256: "0f85ddc4f2112a4772e22d13a1d9e2e2b7152674310e6a7effb18766c0dd7e9e"
+      sha256: d79d664c58391f964ebc534730da42e514fd55977e7ae3e8b4ff2d7006fb94a2
       url: "https://pub.dev"
     source: hosted
-    version: "1.4.0"
+    version: "1.6.1"
   meta:
     dependency: transitive
     description:

@@ -1,6 +1,6 @@
 name: mebabl_storage
 description: Project-wide Storage and Media SDK for Babilo Platform.
-version: 2.0.1
+version: 2.2.0
 repository: https://github.com/aliMerdan110/Mebabl.Sdk
 homepage: https://mebabl.com
 issue_tracker: https://github.com/aliMerdan110/Mebabl.Sdk/issues
@@ -17,7 +17,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  mebabl_core: ^1.4.0
+  mebabl_core: ^1.6.1
   dio: ^5.11.1
   http_parser: ^4.1.2
   mime: ^2.0.0

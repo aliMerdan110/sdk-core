@@ -18,9 +18,10 @@ class MebablMediaAsset {
   final int? durationMilliseconds;
   final String? failureCode;
   final String? failureMessage;
-  final int processingAttemptCount;
-  final DateTime? nextProcessingAttemptAtUtc;
   final DateTime createdAt;
+
+  /// Absolute, validated API content route when parsed by MebablStorageService.
+  /// Use createDeliveryLink for protected content before fetching this route.
   final String? originalContentUrl;
   final List<MebablMediaVariant> variants;
 
@@ -39,15 +40,16 @@ class MebablMediaAsset {
     this.durationMilliseconds,
     this.failureCode,
     this.failureMessage,
-    this.processingAttemptCount = 0,
-    this.nextProcessingAttemptAtUtc,
     this.originalContentUrl,
     this.variants = const [],
   });
 
   bool get isReady => status == MebablMediaProcessingStatus.ready;
 
-  factory MebablMediaAsset.fromJson(Map<String, dynamic> json) {
+  factory MebablMediaAsset.fromJson(
+    Map<String, dynamic> json, {
+    String Function(String value)? resolveUrl,
+  }) {
     final rawVariants = _value(json, 'variants');
     if (rawVariants != null && rawVariants is! List) {
       throw const FormatException('The media variants collection is invalid.');
@@ -67,12 +69,18 @@ class MebablMediaAsset {
       durationMilliseconds: _optionalInt(_value(json, 'durationMilliseconds')),
       failureCode: _optionalString(_value(json, 'failureCode')),
       failureMessage: _optionalString(_value(json, 'failureMessage')),
-      processingAttemptCount: _optionalInt(_value(json, 'processingAttemptCount')) ?? 0,
-      nextProcessingAttemptAtUtc: _optionalDateTime(_value(json, 'nextProcessingAttemptAtUtc')),
       createdAt: _requiredDateTime(json, 'createdAt'),
-      originalContentUrl: _optionalString(_value(json, 'originalContentUrl')),
+      originalContentUrl: _resolveOptionalUrl(
+        _optionalString(_value(json, 'originalContentUrl')),
+        resolveUrl,
+      ),
       variants: (rawVariants as List? ?? const [])
-          .map((item) => MebablMediaVariant.fromJson(_asMap(item)))
+          .map(
+            (item) => MebablMediaVariant.fromJson(
+              _asMap(item),
+              resolveUrl: resolveUrl,
+            ),
+          )
           .toList(growable: false),
     );
   }
@@ -86,6 +94,9 @@ class MebablMediaVariant {
   final int? width;
   final int? height;
   final int? bitrateKbps;
+
+  /// Absolute, validated API content route when parsed by MebablStorageService.
+  /// Use createDeliveryLink for protected content before fetching this route.
   final String contentUrl;
 
   const MebablMediaVariant({
@@ -99,32 +110,44 @@ class MebablMediaVariant {
     this.bitrateKbps,
   });
 
-  factory MebablMediaVariant.fromJson(Map<String, dynamic> json) => MebablMediaVariant(
-        kind: MebablMediaVariantKind.fromJson(_value(json, 'kind')),
-        contentType: _requiredString(json, 'contentType'),
-        extension: _requiredString(json, 'extension'),
-        sizeBytes: _requiredInt(json, 'sizeBytes'),
-        width: _optionalInt(_value(json, 'width')),
-        height: _optionalInt(_value(json, 'height')),
-        bitrateKbps: _optionalInt(_value(json, 'bitrateKbps')),
-        contentUrl: _requiredString(json, 'contentUrl'),
-      );
+  factory MebablMediaVariant.fromJson(
+    Map<String, dynamic> json, {
+    String Function(String value)? resolveUrl,
+  }) {
+    final rawUrl = _requiredString(json, 'contentUrl');
+    return MebablMediaVariant(
+      kind: MebablMediaVariantKind.fromJson(_value(json, 'kind')),
+      contentType: _requiredString(json, 'contentType'),
+      extension: _requiredString(json, 'extension'),
+      sizeBytes: _requiredInt(json, 'sizeBytes'),
+      width: _optionalInt(_value(json, 'width')),
+      height: _optionalInt(_value(json, 'height')),
+      bitrateKbps: _optionalInt(_value(json, 'bitrateKbps')),
+      contentUrl: resolveUrl == null ? rawUrl : resolveUrl(rawUrl),
+    );
+  }
 }
 
-Object? _value(Map<String, dynamic> json, String key) => json[key] ?? json[_pascalCase(key)];
-String _pascalCase(String value) => value.isEmpty ? value : '${value[0].toUpperCase()}${value.substring(1)}';
+Object? _value(Map<String, dynamic> json, String key) =>
+    json[key] ?? json[_pascalCase(key)];
+String _pascalCase(String value) =>
+    value.isEmpty ? value : '${value[0].toUpperCase()}${value.substring(1)}';
 
 String _requiredString(Map<String, dynamic> json, String key) {
   final value = _value(json, key);
   if (value is String && value.trim().isNotEmpty) return value;
-  throw FormatException('The media response field "$key" is missing or invalid.');
+  throw FormatException(
+    'The media response field "$key" is missing or invalid.',
+  );
 }
 
 int _requiredInt(Map<String, dynamic> json, String key) {
   final value = _value(json, key);
   if (value is int) return value;
   if (value is num) return value.toInt();
-  throw FormatException('The media response field "$key" is missing or invalid.');
+  throw FormatException(
+    'The media response field "$key" is missing or invalid.',
+  );
 }
 
 int? _optionalInt(Object? value) {
@@ -135,18 +158,23 @@ int? _optionalInt(Object? value) {
 
 String? _optionalString(Object? value) => value is String ? value : null;
 
+String? _resolveOptionalUrl(
+  String? value,
+  String Function(String value)? resolveUrl,
+) {
+  if (value == null || resolveUrl == null) return value;
+  return resolveUrl(value);
+}
+
 DateTime _requiredDateTime(Map<String, dynamic> json, String key) {
   final value = _value(json, key);
   if (value is String) {
     final parsed = DateTime.tryParse(value);
     if (parsed != null) return parsed.toUtc();
   }
-  throw FormatException('The media response field "$key" is missing or invalid.');
-}
-
-DateTime? _optionalDateTime(Object? value) {
-  if (value is! String) return null;
-  return DateTime.tryParse(value)?.toUtc();
+  throw FormatException(
+    'The media response field "$key" is missing or invalid.',
+  );
 }
 
 Map<String, dynamic> _asMap(Object? value) {

@@ -1,34 +1,51 @@
 # Backend compatibility — Project Media
 
-This package targets the unified Project Media API in backend phases 43–47.
-It intentionally does not use the legacy `/api/sdk/storage` `StoredFile`
-endpoints.
+This package exposes only the unified Project Media API. It does not expose
+legacy `/api/sdk/storage` or `StoredFile` operations.
 
-| SDK operation | Backend route | Auth / behavior |
+## SDK operations
+
+| SDK operation | Backend route | Authentication / contract |
 |---|---|---|
-| `uploadFile`, `uploadBytes` | `POST /api/sdk/media/upload` | Application User; multipart fields `file`, `visibility` |
-| `listMedia` | `GET /api/sdk/media` | Application User; page, pageSize, kind, status, visibility |
-| `getMedia` | `GET /api/sdk/media/{mediaId}` | Application User |
-| `changeVisibility` | `PATCH /api/sdk/media/{mediaId}/visibility` | Application User; JSON enum value |
-| `createDeliveryLink` | `GET /api/sdk/media/{mediaId}/delivery-link` | User or valid public Application token; optional variantKind |
-| content delivery | `GET /api/sdk/media/{mediaId}/content` and variant/HLS routes | Anonymous delivery with short-lived server ticket |
-| `deleteMedia` | `DELETE /api/sdk/media/{mediaId}` | Application User; conflicts while protected references remain |
+| `uploadFile`, `uploadBytes` | `POST /api/sdk/media/upload` | Application User JWT; multipart fields `file`, `visibility` |
+| `listMedia` | `GET /api/sdk/media` | Application User JWT; `page`, `pageSize`, `kind`, `status`, `visibility` |
+| `getMedia` | `GET /api/sdk/media/{mediaId}` | Application User JWT |
+| `changeVisibility` | `PATCH /api/sdk/media/{mediaId}/visibility` | Application User JWT; JSON `visibility` enum |
+| `createDeliveryLink` | `GET /api/sdk/media/{mediaId}/delivery-link` | User JWT or Public Application JWT; optional `variantKind` |
+| `downloadBytes`, `openRead` | URL returned by `delivery-link` | Separate delivery client; never forwards Core credentials |
+| `deleteMedia` | `DELETE /api/sdk/media/{mediaId}` | Application User JWT; server controls deletion and reference conflicts |
 
-## Lifecycle contract
+## Backend verification gate
 
-- The backend selects the active Project default bucket.
-- The backend generates the canonical Project storage namespace and opaque keys.
-- The asset upload response contains safe metadata only; the SDK does not consume
-  provider keys or storage keys.
-- Media processing is asynchronous. `Queued`, `Processing`, `Ready`, `Failed`,
-  and `Rejected` are represented as stable enum values.
-- Originals and generated variants share one `MediaAsset` identity.
-- Modules attach an asset by `mediaAssetId`; a resource detach does not mean
-  deleting the shared asset. Resource-specific detach/restore APIs are owned by
-  the Commerce, Social, Profile, and Chat SDK integration steps.
-- The SDK does not expose Project Console administration or cleanup scheduling.
-- The SDK obtains delivery URLs from the backend. Tickets are time-limited and
-  the CDN/API delivery host is fetched without forwarding Core authorization headers.
+The backend controller source available during this package review confirms the
+upload, library, details, visibility, delete, original-content, variant-content,
+and HLS routes. That controller source does **not** contain the
+`GET /api/sdk/media/{mediaId}/delivery-link` action, although the current SDK
+contract and response model depend on it.
 
-The backend enforces media-kind limits and inspects content signatures. Client
-validation is only an early guard and is not an authorization or trust boundary.
+Therefore the delivery-link route and its response DTO must be verified against
+the currently deployed backend source before this package can be declared
+runtime-compatible. Do not replace this flow with direct public access to
+private media content. The backend must issue short-lived, authorized delivery
+capabilities and enforce Media/Storage Rules and parent-resource access.
+
+## Lifecycle and ownership
+
+- The backend selects the active Project default bucket and generates physical
+  storage keys. The SDK never supplies bucket IDs, provider names, or object keys.
+- Upload processing is asynchronous. The SDK reads server-reported processing
+  status and generated variants; it does not infer readiness from upload success.
+- Modules attach a MediaAsset by ID. Removing a resource attachment is owned by
+  that resource's SDK and is separate from deleting the shared MediaAsset.
+- The backend is the authorization boundary. Client-side file-size, filename,
+  and MIME checks are usability guards only; the server must inspect signatures,
+  enforce media-kind limits, and authorize every operation.
+- Media metadata must not expose provider credentials or physical storage keys.
+
+## Core transport
+
+All API-origin requests use `MebablHttpClient` with an explicit authentication
+mode. Upload progress is forwarded through Core's multipart API. Delivery
+content is fetched through an isolated Dio client; Authorization, cookies,
+application/platform context, and request-correlation headers are removed
+before each delivery request.
