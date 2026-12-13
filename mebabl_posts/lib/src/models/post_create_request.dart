@@ -1,26 +1,25 @@
-/// Request body for `POST /api/sdk/content/posts`.
+import 'post_visibility.dart';
+
+/// Request body for creating a post with Project Media assets.
 ///
-/// [mediaAssetIds] is the preferred way to attach images and videos.
-/// [storageFileIds] retains the backend field name for StoredFile-backed
-/// attachments and is compatible with Project Storage V2 file IDs.
+/// File-storage identifiers are intentionally not accepted as post
+/// attachments. Images, video, and audio used as post content must be managed
+/// as MediaAssets so the platform has one authorization and delivery model.
 class MebablPostCreateRequest {
   final String? text;
-  final List<String> storageFileIds;
   final List<String> mediaAssetIds;
   final String visibility;
 
   MebablPostCreateRequest({
     required this.text,
-    Iterable<String> storageFileIds = const [],
     Iterable<String> mediaAssetIds = const [],
-    this.visibility = 'Public',
-  }) : storageFileIds = List.unmodifiable(_normalizeIds(storageFileIds)),
+    String visibility = 'Public',
+  }) : visibility = MebablPostVisibility.validate(visibility),
        mediaAssetIds = List.unmodifiable(_normalizeIds(mediaAssetIds));
 
   Map<String, dynamic> toJson() => {
     'text': text,
     'visibility': visibility,
-    if (storageFileIds.isNotEmpty) 'storageFileIds': storageFileIds,
     if (mediaAssetIds.isNotEmpty) 'mediaAssetIds': mediaAssetIds,
   };
 }
@@ -35,8 +34,8 @@ List<String> _normalizeIds(Iterable<String> values) {
         id.toLowerCase() == '00000000-0000-0000-0000-000000000000') {
       throw ArgumentError.value(
         value,
-        'attachmentIds',
-        'Attachment IDs must be valid GUIDs.',
+        'mediaAssetIds',
+        'Media asset IDs must be valid GUIDs.',
       );
     }
     if (seen.add(id.toLowerCase())) normalized.add(id);

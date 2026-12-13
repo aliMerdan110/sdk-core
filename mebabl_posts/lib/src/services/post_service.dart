@@ -10,11 +10,10 @@ final RegExp _guidPattern = RegExp(
   r'[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
 );
 
-/// Post operations for an authenticated Mebabl application user.
+/// Post operations for an authenticated Project Account.
 ///
-/// This service reuses [MebablCore]'s HTTP client and User JWT interceptor.
-/// It has no direct dependency on `mebabl_media` or `mebabl_storage`: callers
-/// pass MediaAsset or StoredFile IDs produced by those independent services.
+/// This service reuses [MebablCore]'s authenticated SDK session. Post media
+/// is uploaded and managed by `mebabl_media`; only MediaAsset IDs are accepted.
 class MebablPostService {
   static const String basePath = '/api/sdk/content/posts';
   static const int maximumTextLength = 10000;
@@ -26,13 +25,10 @@ class MebablPostService {
 
   /// Creates a post containing text, attachments, or both.
   ///
-  /// Use [mediaAssetIds] for image/video assets created by `mebabl_media`.
-  /// Use [storageFileIds] for StoredFile attachments created by `mebabl_storage`
-  /// or retained from older integrations. If both are provided, the backend
-  /// places StoredFile attachments before MediaAsset attachments.
+  /// Use [mediaAssetIds] for assets created by `mebabl_media`.
+  /// The platform does not attach raw StoredFile records to posts.
   Future<MebablPost> create({
     String? text,
-    Iterable<String> storageFileIds = const [],
     Iterable<String> mediaAssetIds = const [],
     String visibility = MebablPostVisibility.public,
     CancelToken? cancelToken,
@@ -40,14 +36,11 @@ class MebablPostService {
     final normalizedText = _normalizeText(text);
     final request = MebablPostCreateRequest(
       text: normalizedText,
-      storageFileIds: storageFileIds,
       mediaAssetIds: mediaAssetIds,
       visibility: MebablPostVisibility.validate(visibility),
     );
 
-    if ((normalizedText == null) &&
-        request.storageFileIds.isEmpty &&
-        request.mediaAssetIds.isEmpty) {
+    if ((normalizedText == null) && request.mediaAssetIds.isEmpty) {
       throw ArgumentError(
         'A post must contain text or at least one attachment.',
       );
@@ -162,7 +155,7 @@ class MebablPostService {
     );
   }
 
-  /// Resolves a relative attachment URL using this application's API base URL.
+  /// Resolves a relative media route using the configured project API base URL.
   Uri resolveAttachmentUrl(String attachmentUrl) {
     final normalized = attachmentUrl.trim();
     if (normalized.isEmpty) {

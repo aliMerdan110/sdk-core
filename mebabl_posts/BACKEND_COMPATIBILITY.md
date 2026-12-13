@@ -1,27 +1,36 @@
-# Backend compatibility — `mebabl_posts` 1.0.1
+# Backend alignment — mebabl_posts 2.0.1
 
-Aligned with `SdkContentController` and the supplied Storage V2 / Media backend source.
+## Required identity contract
 
-## Routes
+- Post response owner field: `ownerAccountId`.
+- Ownership scope: `ProjectId + OwnerAccountId`.
+- No application-local `ownerId` / `OwnerUserId` ownership semantics.
+- The authenticated SDK session must resolve to an Account in the active Project.
 
-| SDK operation | HTTP route | Permission |
-|---|---|---|
-| Create | `POST /api/sdk/content/posts` | `posts.create` |
-| Get | `GET /api/sdk/content/posts/{postId}` | `posts.read` |
-| List | `GET /api/sdk/content/posts?page={page}&pageSize={pageSize}` | `posts.read` |
-| Update text | `PUT /api/sdk/content/posts/{postId}` | `posts.update` |
-| Delete | `DELETE /api/sdk/content/posts/{postId}` | `posts.delete` |
+## Required media contract
 
-All post routes require the Application User JWT. The list endpoint returns an array of PostDto records rather than a pagination envelope.
+- Create request accepts `mediaAssetIds`.
+- Post attachment response includes a non-null `mediaAssetId` for each
+  attachment.
+- No `storageFileIds` request field and no `storageFileId` attachment field.
+- Every referenced asset must belong to the same Project and satisfy the
+  backend's media authorization and processing rules.
 
-## Create contract
+## Existing routes carried forward
 
-The request supports `text`, `storageFileIds`, and `mediaAssetIds`. IDs must be GUIDs. The backend places StoredFile attachments first, then MediaAsset attachments.
+The archive documents these existing routes:
 
-- `mediaAssetIds` is the preferred path for images/videos. Each asset must belong to the current Project and Application, be Ready, pass Media read rules, and pass Storage `get` authorization for its original object.
-- `storageFileIds` is the retained API field for StoredFile-backed attachments. Current Storage V2 StoredFile records are accepted when they belong to the current Project, Application, and user and pass Storage `get` authorization.
-- The package intentionally has no dependency on `mebabl_media` or `mebabl_storage`; the app uploads through those services and passes only IDs to Posts.
+- `POST /api/sdk/content/posts`
+- `GET /api/sdk/content/posts/{postId}`
+- `GET /api/sdk/content/posts?page={page}&pageSize={pageSize}`
+- `PUT /api/sdk/content/posts/{postId}`
+- `DELETE /api/sdk/content/posts/{postId}`
 
-## Attachment response
+The backend source was not included in the package archive. Route existence, DTO serialization, authorization policy, and EF ownership constraints must be verified against the current backend source before runtime integration. The Project Account ownership migration must be applied before deploying this strict ownerAccountId contract.
 
-`PostAttachmentDto` contains `id`, `storageFileId`, `type`, `order`, `name`, `path`, `contentType`, `size`, `isPublic`, `createdAt`, `url`, and optional `mediaAssetId`. The `isPublic` value is compatibility metadata, not an authorization grant. Attachment content requests are independently authorized by Media Rules and/or Storage Rules.
+## Pagination follow-up
+
+The current list contract is page-number based. The recommended next contract
+is cursor pagination with a stable ordering and project/account-bound cursor.
+Do not change the client URL to a cursor route until the backend endpoint is
+implemented and tested.

@@ -1,63 +1,47 @@
-/// One attachment on a post.
+/// A media attachment associated with a post.
 ///
-/// MediaAsset-backed attachments have [mediaAssetId]. StoredFile-backed
-/// attachments use [storageFileId]; the latter is the retained API field name
-/// and can reference files stored in the current Project Storage system.
+/// The platform's unified Project Media system is the only attachment source.
+/// Binary delivery remains protected by Media Rules; this model's URL is a
+/// route descriptor, not an authorization grant or permanent public URL.
 class MebablPostAttachment {
   final String id;
-  final String? storageFileId;
+  final String mediaAssetId;
   final String type;
   final int order;
   final String name;
   final String path;
   final String? contentType;
   final int size;
-  /// Compatibility metadata returned by the backend. It is not an
-  /// authorization grant; Media Rules and Storage Rules remain authoritative.
-  final bool isPublic;
   final DateTime createdAt;
   final String url;
-  final String? mediaAssetId;
 
   const MebablPostAttachment({
     required this.id,
-    required this.storageFileId,
+    required this.mediaAssetId,
     required this.type,
     required this.order,
     required this.name,
     required this.path,
     required this.contentType,
     required this.size,
-    required this.isPublic,
     required this.createdAt,
     required this.url,
-    required this.mediaAssetId,
   });
 
   factory MebablPostAttachment.fromJson(Map<String, dynamic> json) {
     return MebablPostAttachment(
       id: _requiredString(json, 'id'),
-      storageFileId: _nullableString(json['storageFileId']),
+      mediaAssetId: _requiredString(json, 'mediaAssetId'),
       type: _requiredString(json, 'type'),
       order: _requiredInt(json, 'order'),
       name: _requiredString(json, 'name'),
       path: _requiredString(json, 'path', allowEmpty: true),
       contentType: _nullableString(json['contentType']),
       size: _requiredInt(json, 'size'),
-      isPublic: _requiredBool(json, 'isPublic'),
       createdAt: _requiredDateTime(json, 'createdAt'),
       url: _requiredString(json, 'url'),
-      mediaAssetId: _nullableString(json['mediaAssetId']),
     );
   }
-
-  bool get isMediaAsset => mediaAssetId != null;
-
-  bool get isStoredFile => storageFileId != null;
-
-  /// Backwards-compatible alias. Prefer [isStoredFile].
-  @Deprecated('Use isStoredFile; StoredFile attachments can use Project Storage V2.')
-  bool get isLegacyStorageFile => isStoredFile;
 
   bool get isImage => type.toLowerCase() == 'image';
 
@@ -65,8 +49,7 @@ class MebablPostAttachment {
 
   bool get isAudio => type.toLowerCase() == 'audio';
 
-  /// Resolves the backend's relative attachment URL against the configured
-  /// API base URL. Absolute URLs are returned unchanged.
+  /// Resolves a relative media route against the configured API base URL.
   Uri resolveUri(String baseUrl) {
     final attachmentUri = Uri.parse(url);
     if (attachmentUri.hasScheme) return attachmentUri;
@@ -76,7 +59,7 @@ class MebablPostAttachment {
       throw ArgumentError.value(
         baseUrl,
         'baseUrl',
-        'A base URL is required to resolve a relative attachment URL.',
+        'A base URL is required to resolve a relative media URL.',
       );
     }
 
@@ -118,14 +101,6 @@ int _requiredInt(Map<String, dynamic> json, String key) {
   );
 }
 
-bool _requiredBool(Map<String, dynamic> json, String key) {
-  final value = json[key];
-  if (value is bool) return value;
-  throw FormatException(
-    'The post attachment field "$key" is missing or invalid.',
-  );
-}
-
 DateTime _requiredDateTime(Map<String, dynamic> json, String key) {
   final value = json[key];
   if (value is! String) {
@@ -133,7 +108,6 @@ DateTime _requiredDateTime(Map<String, dynamic> json, String key) {
       'The post attachment field "$key" is missing or invalid.',
     );
   }
-
   final parsed = DateTime.tryParse(value);
   if (parsed == null) {
     throw FormatException(

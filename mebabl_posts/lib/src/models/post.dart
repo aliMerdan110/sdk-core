@@ -1,23 +1,30 @@
 import 'post_attachment.dart';
 
-/// A post returned by the Mebabl SDK Content API.
+/// A post owned by a Project Account.
 ///
-/// [attachments] are ordered according to the backend's attachment order.
+/// Ownership and authorization are enforced by the backend. The SDK exposes
+/// the resolved owner account identifier for UI and application logic only.
 class MebablPost {
   final String id;
-  final String ownerId;
+  final String ownerAccountId;
   final String? text;
   final DateTime createdAt;
   final String visibility;
   final List<MebablPostAttachment> attachments;
+  final String? authorUsername;
+  final String? authorDisplayName;
+  final String? authorPhotoUrl;
 
   const MebablPost({
     required this.id,
-    required this.ownerId,
+    required this.ownerAccountId,
     required this.text,
     required this.createdAt,
     required this.attachments,
     this.visibility = 'Public',
+    this.authorUsername,
+    this.authorDisplayName,
+    this.authorPhotoUrl,
   });
 
   factory MebablPost.fromJson(Map<String, dynamic> json) {
@@ -29,18 +36,21 @@ class MebablPost {
     }
 
     final attachments = rawAttachments
-        .map((item) {
-          return MebablPostAttachment.fromJson(_asMap(item, 'attachment'));
-        })
+        .map(
+          (item) => MebablPostAttachment.fromJson(_asMap(item, 'attachment')),
+        )
         .toList(growable: false);
 
     return MebablPost(
       id: _requiredString(json, 'id'),
-      ownerId: _requiredString(json, 'ownerId'),
+      ownerAccountId: _requiredString(json, 'ownerAccountId'),
       text: _nullableString(json['text']),
       createdAt: _requiredDateTime(json, 'createdAt'),
       visibility: _nullableString(json['visibility']) ?? 'Public',
       attachments: List.unmodifiable(attachments),
+      authorUsername: _nullableString(json['authorUsername']),
+      authorDisplayName: _nullableString(json['authorDisplayName']),
+      authorPhotoUrl: _nullableString(json['authorPhotoUrl']),
     );
   }
 
@@ -48,10 +58,7 @@ class MebablPost {
 
   bool get hasAttachments => attachments.isNotEmpty;
 
-  bool get hasMediaAssets => attachments.any((item) => item.isMediaAsset);
-
-  bool get hasStoredFileAttachments =>
-      attachments.any((item) => item.isStoredFile);
+  bool get hasMediaAssets => attachments.isNotEmpty;
 }
 
 String _requiredString(Map<String, dynamic> json, String key) {
