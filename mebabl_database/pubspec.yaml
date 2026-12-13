@@ -13,7 +13,7 @@ dependencies:
   flutter:
     sdk: flutter
   mebabl_core: ^1.6.1
-  signalr_hub: 2.3.0
+  signalr_hub: ^2.3.0
   connectivity_plus: ^6.1.5
   path: ^1.9.1
   path_provider: ^2.1.5
