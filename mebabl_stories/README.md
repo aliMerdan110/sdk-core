@@ -9,7 +9,7 @@ Project MediaAsset used by Content, Commerce, Profiles, Chat, and other modules.
 - Dart `>=3.9.2 <4.0.0`
 - Flutter `>=3.35.0`
 - `mebabl_core: ^1.6.1`
-- `mebabl_storage: ^2.2.0`
+- `mebabl_storage: ^2.3.0`
 
 ## Initialize shared services
 

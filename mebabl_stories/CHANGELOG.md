@@ -1,3 +1,7 @@
+## 2.1.1
+
+- Align the shared Project Media dependency with `mebabl_storage ^2.3.0` (Audio/File enum and media upload contract).
+
 ## 2.1.0
 
 - Align `mebabl_core` and `mebabl_storage` dependencies with the current SDK releases.
