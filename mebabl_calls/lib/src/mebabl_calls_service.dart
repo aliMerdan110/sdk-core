@@ -6,13 +6,15 @@ import 'package:mebabl_core/mebabl_core.dart';
 import 'models/call_history_page.dart';
 import 'models/call_session.dart';
 
-/// REST access to the authenticated user's call history.
+/// REST access to the authenticated Project Account's call history.
 ///
 /// Call lifecycle methods intentionally live on [MebablCallClient] because
-/// the backend exposes StartCall/AcceptCall/RelayCallSignal through SignalR.
+/// the backend exposes signaling and call lifecycle through the shared
+/// Project-scoped RealtimeHub connection.
 class MebablCallsService {
   static const String defaultBasePath = '/api/sdk/calls';
   static const int maximumPageSize = 100;
+  static const int maximumCursorLength = 256;
 
   final MebablCore core;
   final String basePath;
@@ -33,18 +35,24 @@ class MebablCallsService {
   }
 
   Future<MebablCallHistoryPage> getHistory({
-    int offset = 0,
+    String? cursor,
     int limit = 30,
     CancelToken? cancelToken,
   }) async {
-    if (offset < 0 || limit < 1 || limit > maximumPageSize) {
-      throw ArgumentError(
-        'Offset must be non-negative and limit must be 1–$maximumPageSize.',
-      );
+    if (limit < 1 || limit > maximumPageSize) {
+      throw ArgumentError('Limit must be 1–$maximumPageSize.');
     }
+    if (cursor != null &&
+        (cursor.isEmpty || cursor.length > maximumCursorLength)) {
+      throw ArgumentError.value(cursor, 'cursor', 'The cursor is invalid.');
+    }
+
     final response = await core.http.get<Object>(
       basePath,
-      queryParameters: {'offset': offset, 'limit': limit},
+      queryParameters: {
+        'cursor': ?cursor,
+        'limit': limit,
+      },
       authMode: MebablAuthMode.user,
       cancelToken: cancelToken,
     );

@@ -12,10 +12,11 @@ import 'models/mebabl_call_event.dart';
 /// WebRTC call coordinator for the backend's existing RealtimeHub contract.
 ///
 /// A single authenticated [MebablChatRealtimeClient] is shared with chat. The
-/// backend sends online `incomingCall` notifications directly to the user's
-/// active SignalR connections; joining the conversation group after receiving
-/// the invitation also enables conversation-scoped end/expiry notifications.
-/// The backend uses a peer-to-peer mesh, so each joined participant establishes
+/// backend sends online `incomingCall` notifications directly to the Account's
+/// active SignalR connections. Calls automatically joins the Project
+/// conversation group after an invitation so expiry and lifecycle events arrive
+/// even before the invitation is accepted. The backend uses a peer-to-peer mesh,
+/// so each joined participant establishes
 /// a peer connection with every other joined participant. This is appropriate
 /// only for small group sizes; it is not an SFU implementation.
 class MebablCallClient {
@@ -26,7 +27,7 @@ class MebablCallClient {
 
   final MebablCallsService calls;
   final MebablChatRealtimeClient realtime;
-  final String currentUserId;
+  final String currentAccountId;
   final List<Map<String, dynamic>> iceServers;
   final int maxMeshParticipants;
 
@@ -56,11 +57,11 @@ class MebablCallClient {
   MebablCallClient({
     required this.calls,
     required this.realtime,
-    required this.currentUserId,
+    required this.currentAccountId,
     List<Map<String, dynamic>> iceServers = defaultIceServers,
     this.maxMeshParticipants = defaultMaxMeshParticipants,
   }) : iceServers = List<Map<String, dynamic>>.unmodifiable(iceServers) {
-    _requireGuid(currentUserId, 'currentUserId');
+    _requireGuid(currentAccountId, 'currentAccountId');
     if (this.iceServers.isEmpty) {
       throw ArgumentError('At least one ICE server must be configured.');
     }
@@ -131,19 +132,19 @@ class MebablCallClient {
 
   /// Starts a group call with selected conversation members.
   ///
-  /// The backend automatically includes the current user, so [participantUserIds]
+  /// The backend automatically includes the current account, so [participantAccountIds]
   /// should normally contain the other users only.
   Future<MebablCallSession> startGroupCall({
     required String conversationId,
-    required Iterable<String> participantUserIds,
+    required Iterable<String> participantAccountIds,
     String callType = 'audio',
   }) async {
     _ensureCanStartCall();
     final conversation = _requireGuid(conversationId, 'conversationId');
     final type = _normalizeCallType(callType);
-    final participants = participantUserIds
-        .map((id) => _requireGuid(id, 'participantUserIds').toLowerCase())
-        .where((id) => id != currentUserId.toLowerCase())
+    final participants = participantAccountIds
+        .map((id) => _requireGuid(id, 'participantAccountIds').toLowerCase())
+        .where((id) => id != currentAccountId.toLowerCase())
         .toSet()
         .toList(growable: false);
     if (participants.isEmpty) {
@@ -152,7 +153,7 @@ class MebablCallClient {
     if (participants.length + 1 > maxMeshParticipants) {
       throw ArgumentError.value(
         participants.length + 1,
-        'participantUserIds',
+        'participantAccountIds',
         'Peer-mesh calls are limited to $maxMeshParticipants total participants. Use an SFU for larger rooms.',
       );
     }
@@ -207,7 +208,7 @@ class MebablCallClient {
     // Keep the local stream and call ID if the follow-up REST read fails; the
     // caller can retry refreshActiveCall without answering the invitation twice.
     _activeCall = await calls.getCall(callId: id);
-    final localParticipant = _activeCall!.participantFor(currentUserId);
+    final localParticipant = _activeCall!.participantFor(currentAccountId);
     if (localParticipant == null || !localParticipant.isJoined) {
       await _releaseMediaAndPeers();
       _activeCall = null;
@@ -348,7 +349,7 @@ class MebablCallClient {
     var packetsLostDelta = 0.0;
 
     for (final entry in _peerConnections.entries) {
-      final remoteUserId = entry.key;
+      final remoteAccountId = entry.key;
       final reports = await entry.value.getStats();
       final selectedPairIds = <String>{};
       for (final report in reports.where((item) => item.type == 'transport')) {
@@ -380,7 +381,7 @@ class MebablCallClient {
           }
           final received = _number(values['packetsReceived']) ?? 0;
           final lost = _number(values['packetsLost']) ?? 0;
-          final counterKey = '$remoteUserId:${report.id}';
+          final counterKey = '$remoteAccountId:${report.id}';
           final previous = _previousInboundPacketCounts[counterKey];
           if (previous != null &&
               received >= previous.received &&
@@ -466,6 +467,20 @@ class MebablCallClient {
 
     final incomingId = callEvent.callId;
     switch (event.eventName) {
+      case 'incomingCall': {
+        // The initial invitation is delivered directly to the Account's live
+        // connections. Join the shared Project conversation group immediately
+        // so expiry/decline/end events are received even before AcceptCall.
+        final conversationId = callEvent.conversationId;
+        if (conversationId != null) {
+          try {
+            await realtime.joinConversation(conversationId);
+          } catch (error) {
+            _addError(error);
+          }
+        }
+        break;
+      }
       case 'callParticipantJoined':
         if (incomingId != null && _sameGuid(incomingId, _activeCallId)) {
           try {
@@ -484,8 +499,8 @@ class MebablCallClient {
         break;
       case 'callParticipantLeft':
         if (incomingId != null && _sameGuid(incomingId, _activeCallId)) {
-          final userId = event.data['userId']?.toString();
-          if (userId != null) await _closePeer(userId);
+          final accountId = event.data['accountId']?.toString();
+          if (accountId != null) await _closePeer(accountId);
         }
         break;
       case 'callInvitationExpired':
@@ -503,14 +518,14 @@ class MebablCallClient {
   Future<void> _handleSignal(Map<String, dynamic> data) async {
     final callId = data['callId']?.toString();
     if (callId == null || !_sameGuid(callId, _activeCallId)) return;
-    final rawRemoteUserId = data['fromUserId']?.toString();
-    if (rawRemoteUserId == null) return;
-    final remoteUserId = _requireGuid(
-      rawRemoteUserId,
-      'fromUserId',
+    final rawRemoteAccountId = data['fromAccountId']?.toString();
+    if (rawRemoteAccountId == null) return;
+    final remoteAccountId = _requireGuid(
+      rawRemoteAccountId,
+      'fromAccountId',
     ).toLowerCase();
-    final toUserId = data['toUserId']?.toString();
-    if (toUserId != null && !_sameGuid(toUserId, currentUserId)) return;
+    final toAccountId = data['toAccountId']?.toString();
+    if (toAccountId != null && !_sameGuid(toAccountId, currentAccountId)) return;
     final signalType = data['signalType']?.toString().toLowerCase();
     final rawPayload = data['payload'];
     if (signalType == null || rawPayload is! String) {
@@ -523,7 +538,7 @@ class MebablCallClient {
       );
     }
     final payload = Map<String, dynamic>.from(payloadValue);
-    final connection = await _ensurePeerConnection(remoteUserId);
+    final connection = await _ensurePeerConnection(remoteAccountId);
 
     switch (signalType) {
       case 'offer':
@@ -533,12 +548,12 @@ class MebablCallClient {
           throw const FormatException('The SDP offer is missing type or sdp.');
         }
         await connection.setRemoteDescription(RTCSessionDescription(sdp, type));
-        await _flushPendingCandidates(remoteUserId, connection);
+        await _flushPendingCandidates(remoteAccountId, connection);
         final answer = await connection.createAnswer();
         await connection.setLocalDescription(answer);
         await _sendSignal(
           callId: callId,
-          remoteUserId: remoteUserId,
+          remoteAccountId: remoteAccountId,
           type: 'answer',
           payload: jsonEncode(answer.toMap()),
         );
@@ -550,7 +565,7 @@ class MebablCallClient {
           throw const FormatException('The SDP answer is missing type or sdp.');
         }
         await connection.setRemoteDescription(RTCSessionDescription(sdp, type));
-        await _flushPendingCandidates(remoteUserId, connection);
+        await _flushPendingCandidates(remoteAccountId, connection);
         break;
       case 'ice-candidate':
         final candidateText = payload['candidate']?.toString();
@@ -566,7 +581,7 @@ class MebablCallClient {
         );
         final remoteDescription = await connection.getRemoteDescription();
         if (remoteDescription == null) {
-          _pendingCandidates.putIfAbsent(remoteUserId, () => []).add(candidate);
+          _pendingCandidates.putIfAbsent(remoteAccountId, () => []).add(candidate);
         } else {
           await connection.addCandidate(candidate);
         }
@@ -576,10 +591,10 @@ class MebablCallClient {
     }
   }
 
-  Future<RTCPeerConnection> _ensurePeerConnection(String remoteUserId) async {
+  Future<RTCPeerConnection> _ensurePeerConnection(String remoteAccountId) async {
     final normalizedId = _requireGuid(
-      remoteUserId,
-      'remoteUserId',
+      remoteAccountId,
+      'remoteAccountId',
     ).toLowerCase();
     final existing = _peerConnections[normalizedId];
     if (existing != null) return existing;
@@ -597,13 +612,13 @@ class MebablCallClient {
     }
   }
 
-  Future<RTCPeerConnection> _createPeerConnection(String remoteUserId) async {
+  Future<RTCPeerConnection> _createPeerConnection(String remoteAccountId) async {
     final local = _localStream;
     if (local == null) {
       throw StateError('Local media must be ready before signaling.');
     }
     final generation = _lifecycleGeneration;
-    final peerGeneration = _peerGenerations[remoteUserId] ?? 0;
+    final peerGeneration = _peerGenerations[remoteAccountId] ?? 0;
 
     final connection = await createPeerConnection({
       'iceServers': iceServers,
@@ -617,7 +632,7 @@ class MebablCallClient {
     // Do not register an orphaned connection against a later call lifecycle.
     if (_disposed ||
         generation != _lifecycleGeneration ||
-        peerGeneration != (_peerGenerations[remoteUserId] ?? 0) ||
+        peerGeneration != (_peerGenerations[remoteAccountId] ?? 0) ||
         !identical(local, _localStream) ||
         _activeCallId == null) {
       try {
@@ -630,13 +645,13 @@ class MebablCallClient {
         'The call ended while a peer connection was being created.',
       );
     }
-    _peerConnections[remoteUserId] = connection;
+    _peerConnections[remoteAccountId] = connection;
     try {
       for (final track in local.getTracks()) {
         await connection.addTrack(track, local);
       }
     } catch (_) {
-      _peerConnections.remove(remoteUserId);
+      _peerConnections.remove(remoteAccountId);
       try {
         await connection.close();
         await connection.dispose();
@@ -653,7 +668,7 @@ class MebablCallClient {
       unawaited(
         _sendSignal(
           callId: callId,
-          remoteUserId: remoteUserId,
+          remoteAccountId: remoteAccountId,
           type: 'ice-candidate',
           payload: jsonEncode(candidate.toMap()),
         ),
@@ -661,19 +676,19 @@ class MebablCallClient {
     };
 
     connection.onTrack = (event) {
-      unawaited(_attachRemoteTrack(remoteUserId, event));
+      unawaited(_attachRemoteTrack(remoteAccountId, event));
     };
 
     connection.onConnectionState = (state) {
       _emitLocal('peerConnectionStateChanged', {
-        'userId': remoteUserId,
+        'accountId': remoteAccountId,
         'state': state.toString(),
       });
     };
 
     connection.onIceConnectionState = (state) {
       _emitLocal('iceConnectionStateChanged', {
-        'userId': remoteUserId,
+        'accountId': remoteAccountId,
         'state': state.toString(),
       });
     };
@@ -682,15 +697,15 @@ class MebablCallClient {
   }
 
   Future<void> _attachRemoteTrack(
-    String remoteUserId,
+    String remoteAccountId,
     RTCTrackEvent event,
   ) async {
     try {
       MediaStream stream;
       if (event.streams.isNotEmpty) {
         stream = event.streams.first;
-        final previous = _remoteStreams[remoteUserId];
-        _remoteStreams[remoteUserId] = stream;
+        final previous = _remoteStreams[remoteAccountId];
+        _remoteStreams[remoteAccountId] = stream;
         if (previous != null &&
             !identical(previous, stream) &&
             previous.id != stream.id) {
@@ -700,15 +715,15 @@ class MebablCallClient {
         // Unified Plan permits streamless tracks. Keep a stable per-peer stream
         // so Flutter UI can still render audio/video when the SDP has no msid.
         stream =
-            _remoteStreams[remoteUserId] ??
-            await createLocalMediaStream('remote-$remoteUserId');
-        _remoteStreams[remoteUserId] = stream;
+            _remoteStreams[remoteAccountId] ??
+            await createLocalMediaStream('remote-$remoteAccountId');
+        _remoteStreams[remoteAccountId] = stream;
         if (!stream.getTracks().any((track) => track.id == event.track.id)) {
           await stream.addTrack(event.track);
         }
       }
       _emitLocal('remoteStreamAdded', {
-        'userId': remoteUserId,
+        'accountId': remoteAccountId,
         'streamId': stream.id,
       });
     } catch (error) {
@@ -738,7 +753,7 @@ class MebablCallClient {
       return;
     }
 
-    final localParticipant = call.participantFor(currentUserId);
+    final localParticipant = call.participantFor(currentAccountId);
     if ((!call.isActive && !call.isRinging) ||
         localParticipant?.isJoined != true) {
       return;
@@ -759,18 +774,18 @@ class MebablCallClient {
   Future<void> _syncJoinedParticipants(MebablCallSession call) async {
     if (!call.isActive) return;
     for (final participant in call.participants.where((p) => p.isJoined)) {
-      if (participant.userId.toLowerCase() == currentUserId.toLowerCase()) {
+      if (participant.accountId.toLowerCase() == currentAccountId.toLowerCase()) {
         continue;
       }
-      final remoteId = participant.userId.toLowerCase();
-      final connection = await _ensurePeerConnection(remoteId);
+      final remoteAccountId = participant.accountId.toLowerCase();
+      final connection = await _ensurePeerConnection(remoteAccountId);
 
       // Deterministic offer ownership prevents simultaneous-offer glare in a
-      // mesh call: the lexicographically lower user ID always creates offers.
-      if (currentUserId.toLowerCase().compareTo(remoteId.toLowerCase()) < 0 &&
-          !_offersCreated.contains(remoteId) &&
-          !_offersInProgress.contains(remoteId)) {
-        _offersInProgress.add(remoteId);
+      // mesh call: the lexicographically lower account ID always creates offers.
+      if (currentAccountId.toLowerCase().compareTo(remoteAccountId.toLowerCase()) < 0 &&
+          !_offersCreated.contains(remoteAccountId) &&
+          !_offersInProgress.contains(remoteAccountId)) {
+        _offersInProgress.add(remoteAccountId);
         try {
           final offer = await connection.createOffer({
             'offerToReceiveAudio': 1,
@@ -779,13 +794,13 @@ class MebablCallClient {
           await connection.setLocalDescription(offer);
           await _sendSignal(
             callId: call.id,
-            remoteUserId: remoteId,
+            remoteAccountId: remoteAccountId,
             type: 'offer',
             payload: jsonEncode(offer.toMap()),
           );
-          _offersCreated.add(remoteId);
+          _offersCreated.add(remoteAccountId);
         } finally {
-          _offersInProgress.remove(remoteId);
+          _offersInProgress.remove(remoteAccountId);
         }
       }
     }
@@ -793,14 +808,14 @@ class MebablCallClient {
 
   Future<void> _sendSignal({
     required String callId,
-    required String remoteUserId,
+    required String remoteAccountId,
     required String type,
     required String payload,
   }) async {
     try {
       await realtime.invokeServerMethod(
         'RelayCallSignal',
-        arguments: [callId, remoteUserId, type, payload],
+        arguments: [callId, remoteAccountId, type, payload],
       );
     } catch (error) {
       _addError(error);
@@ -808,10 +823,10 @@ class MebablCallClient {
   }
 
   Future<void> _flushPendingCandidates(
-    String remoteUserId,
+    String remoteAccountId,
     RTCPeerConnection connection,
   ) async {
-    final pending = _pendingCandidates.remove(remoteUserId);
+    final pending = _pendingCandidates.remove(remoteAccountId);
     if (pending == null) return;
     for (final candidate in pending) {
       await connection.addCandidate(candidate);
@@ -921,15 +936,15 @@ class MebablCallClient {
     }
   }
 
-  Future<void> _closePeer(String remoteUserId) async {
+  Future<void> _closePeer(String remoteAccountId) async {
     String? matchingKey;
     for (final peerKey in _peerConnections.keys) {
-      if (peerKey.toLowerCase() == remoteUserId.toLowerCase()) {
+      if (peerKey.toLowerCase() == remoteAccountId.toLowerCase()) {
         matchingKey = peerKey;
         break;
       }
     }
-    final key = (matchingKey ?? remoteUserId).toLowerCase();
+    final key = (matchingKey ?? remoteAccountId).toLowerCase();
     _peerGenerations[key] = (_peerGenerations[key] ?? 0) + 1;
     _pendingPeerConnections.remove(key);
     final connection = _peerConnections.remove(key);
@@ -954,7 +969,7 @@ class MebablCallClient {
         _addError(error);
       }
     }
-    _emitLocal('remoteStreamRemoved', {'userId': remoteUserId});
+    _emitLocal('remoteStreamRemoved', {'accountId': remoteAccountId});
   }
 
   void _emitLocal(String eventName, Map<String, dynamic> data) {

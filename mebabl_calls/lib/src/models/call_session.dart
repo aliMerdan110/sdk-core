@@ -3,7 +3,7 @@ import 'call_participant.dart';
 class MebablCallSession {
   final String id;
   final String conversationId;
-  final String initiatorUserId;
+  final String initiatorAccountId;
   final String callType;
   final String status;
   final String? endReason;
@@ -17,7 +17,7 @@ class MebablCallSession {
   const MebablCallSession({
     required this.id,
     required this.conversationId,
-    required this.initiatorUserId,
+    required this.initiatorAccountId,
     required this.callType,
     required this.status,
     required this.startedAtUtc,
@@ -40,9 +40,9 @@ class MebablCallSession {
     'missed',
   }.contains(status.toLowerCase());
 
-  MebablCallParticipant? participantFor(String userId) {
+  MebablCallParticipant? participantFor(String accountId) {
     for (final participant in participants) {
-      if (participant.userId.toLowerCase() == userId.toLowerCase()) {
+      if (participant.accountId.toLowerCase() == accountId.toLowerCase()) {
         return participant;
       }
     }
@@ -61,7 +61,7 @@ class MebablCallSession {
     return MebablCallSession(
       id: _requiredString(json, 'id'),
       conversationId: _requiredString(json, 'conversationId'),
-      initiatorUserId: _requiredString(json, 'initiatorUserId'),
+      initiatorAccountId: _requiredString(json, 'initiatorAccountId'),
       callType: _requiredString(json, 'callType'),
       status: _requiredString(json, 'status'),
       endReason: json['endReason'] as String?,

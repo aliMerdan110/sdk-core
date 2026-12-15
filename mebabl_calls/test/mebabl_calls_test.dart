@@ -5,20 +5,20 @@ void main() {
   group('MebablCallSession', () {
     const callId = '11111111-1111-4111-8111-111111111111';
     const conversationId = '22222222-2222-4222-8222-222222222222';
-    const userId = '33333333-3333-4333-8333-333333333333';
+    const accountId = '33333333-3333-4333-8333-333333333333';
 
-    test('parses an audio/video session and nested participants', () {
+    test('parses a session and Project Account participants', () {
       final call = MebablCallSession.fromJson({
         'id': callId,
         'conversationId': conversationId,
-        'initiatorUserId': userId,
+        'initiatorAccountId': accountId,
         'callType': 'video',
         'status': 'Active',
         'startedAtUtc': '2026-11-27T08:30:00Z',
         'connectedAtUtc': '2026-11-27T08:30:05Z',
         'participants': [
           {
-            'userId': userId,
+            'accountId': accountId,
             'isInitiator': true,
             'status': 'Joined',
             'joinedAtUtc': '2026-11-27T08:30:00Z',
@@ -34,12 +34,14 @@ void main() {
       expect(call.isVideo, isTrue);
       expect(call.isAudio, isFalse);
       expect(call.isActive, isTrue);
+      expect(call.initiatorAccountId, accountId);
       expect(call.participants, hasLength(1));
       expect(call.startedAtUtc.isUtc, isTrue);
 
-      final participant = call.participantFor(userId.toUpperCase());
+      final participant = call.participantFor(accountId.toUpperCase());
       expect(participant, isNotNull);
-      expect(participant!.isJoined, isTrue);
+      expect(participant!.accountId, accountId);
+      expect(participant.isJoined, isTrue);
       expect(participant.isAudioEnabled, isTrue);
       expect(participant.isVideoEnabled, isTrue);
       expect(participant.lastRoundTripTimeMs, 42.5);
@@ -52,7 +54,7 @@ void main() {
         final call = MebablCallSession.fromJson({
           'id': callId,
           'conversationId': conversationId,
-          'initiatorUserId': userId,
+          'initiatorAccountId': accountId,
           'callType': 'audio',
           'status': status,
           'startedAtUtc': '2026-11-27T08:30:00Z',
@@ -62,11 +64,12 @@ void main() {
       }
     });
 
-    test('rejects a session without a required identifier', () {
+    test('rejects a session without a canonical initiator account', () {
       expect(
         () => MebablCallSession.fromJson({
+          'id': callId,
           'conversationId': conversationId,
-          'initiatorUserId': userId,
+          'initiatorUserId': accountId,
           'callType': 'audio',
           'status': 'Ringing',
           'startedAtUtc': '2026-11-27T08:30:00Z',
@@ -77,36 +80,43 @@ void main() {
   });
 
   group('MebablCallHistoryPage', () {
-    test('parses paging fields and calculates hasMore', () {
+    test('parses a cursor-based page', () {
       final page = MebablCallHistoryPage.fromJson({
         'items': [
           {
             'id': '11111111-1111-4111-8111-111111111111',
             'conversationId': '22222222-2222-4222-8222-222222222222',
-            'initiatorUserId': '33333333-3333-4333-8333-333333333333',
+            'initiatorAccountId': '33333333-3333-4333-8333-333333333333',
             'callType': 'audio',
             'status': 'Ended',
             'startedAtUtc': '2026-11-27T08:30:00Z',
           },
         ],
-        'total': 12,
-        'offset': 0,
-        'limit': 10,
+        'hasMore': true,
+        'nextCursor': 'opaque-cursor',
       });
 
       expect(page.items, hasLength(1));
-      expect(page.total, 12);
-      expect(page.offset, 0);
-      expect(page.limit, 10);
       expect(page.hasMore, isTrue);
+      expect(page.nextCursor, 'opaque-cursor');
     });
 
-    test('does not report more items when the final page is reached', () {
+    test('rejects a page claiming more results without a cursor', () {
+      expect(
+        () => MebablCallHistoryPage.fromJson({
+          'items': <Object?>[],
+          'hasMore': true,
+          'nextCursor': null,
+        }),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
+    test('does not report more items on a terminal page', () {
       final page = MebablCallHistoryPage.fromJson({
         'items': <Object?>[],
-        'total': 20,
-        'offset': 20,
-        'limit': 10,
+        'hasMore': false,
+        'nextCursor': null,
       });
 
       expect(page.hasMore, isFalse);
@@ -114,22 +124,46 @@ void main() {
 
     test('rejects a malformed response without an items array', () {
       expect(
-        () => MebablCallHistoryPage.fromJson({'total': 0}),
+        () => MebablCallHistoryPage.fromJson({'hasMore': false}),
         throwsA(isA<FormatException>()),
       );
     });
   });
 
-  test('MebablCallEvent reads call and user identifiers', () {
+  test('MebablCallEvent reads canonical account identifiers', () {
     const event = MebablCallEvent(
       eventName: 'incomingCall',
       data: {
         'callId': '11111111-1111-4111-8111-111111111111',
-        'userId': '33333333-3333-4333-8333-333333333333',
+        'callerAccountId': '33333333-3333-4333-8333-333333333333',
+        'participantAccountIds': [
+          '33333333-3333-4333-8333-333333333333',
+          '44444444-4444-4444-8444-444444444444',
+        ],
       },
     );
 
     expect(event.callId, '11111111-1111-4111-8111-111111111111');
-    expect(event.userId, '33333333-3333-4333-8333-333333333333');
+    expect(event.accountId, '33333333-3333-4333-8333-333333333333');
+    expect(event.callerAccountId, event.accountId);
+    expect(event.participantAccountIds, hasLength(2));
+  });
+
+  test('call-signal event exposes Account sender and recipient', () {
+    const event = MebablCallEvent(
+      eventName: 'callSignal',
+      data: {
+        'callId': '11111111-1111-4111-8111-111111111111',
+        'fromAccountId': '33333333-3333-4333-8333-333333333333',
+        'toAccountId': '44444444-4444-4444-8444-444444444444',
+        'signalType': 'offer',
+        'payload': '{"type":"offer"}',
+      },
+    );
+
+    expect(event.accountId, event.fromAccountId);
+    expect(event.toAccountId, '44444444-4444-4444-8444-444444444444');
+    expect(event.signalType, 'offer');
+    expect(event.payload, '{"type":"offer"}');
   });
 }

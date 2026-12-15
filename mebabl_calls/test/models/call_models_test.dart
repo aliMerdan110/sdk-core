@@ -3,18 +3,21 @@ import 'package:mebabl_calls/mebabl_calls.dart';
 
 void main() {
   group('MebablCallSession', () {
-    test('parses a call and its participant records', () {
+    const callId = '11111111-1111-4111-8111-111111111111';
+    const conversationId = '22222222-2222-4222-8222-222222222222';
+    const accountId = '33333333-3333-4333-8333-333333333333';
+
+    test('parses canonical Project Account identity', () {
       final call = MebablCallSession.fromJson({
-        'id': '11111111-1111-4111-8111-111111111111',
-        'conversationId': '22222222-2222-4222-8222-222222222222',
-        'initiatorUserId': '33333333-3333-4333-8333-333333333333',
+        'id': callId,
+        'conversationId': conversationId,
+        'initiatorAccountId': accountId,
         'callType': 'video',
         'status': 'Active',
         'startedAtUtc': '2026-11-27T08:30:00Z',
-        'connectedAtUtc': '2026-11-27T08:30:05Z',
         'participants': [
           {
-            'userId': '33333333-3333-4333-8333-333333333333',
+            'accountId': accountId,
             'isInitiator': true,
             'status': 'Joined',
             'joinedAtUtc': '2026-11-27T08:30:00Z',
@@ -26,20 +29,31 @@ void main() {
 
       expect(call.isVideo, isTrue);
       expect(call.isActive, isTrue);
-      expect(call.participants, hasLength(1));
-      expect(
-        call.participantFor('33333333-3333-4333-8333-333333333333')?.isJoined,
-        isTrue,
-      );
+      expect(call.initiatorAccountId, accountId);
+      expect(call.participantFor(accountId)?.isJoined, isTrue);
       expect(call.startedAtUtc.isUtc, isTrue);
     });
 
-    test('recognizes all terminal call states', () {
+    test('rejects legacy Application User identity fields', () {
+      expect(
+        () => MebablCallSession.fromJson({
+          'id': callId,
+          'conversationId': conversationId,
+          'initiatorUserId': accountId,
+          'callType': 'audio',
+          'status': 'Ringing',
+          'startedAtUtc': '2026-11-27T08:30:00Z',
+        }),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
+    test('recognizes terminal call states case-insensitively', () {
       for (final status in ['Ended', 'Cancelled', 'Rejected', 'Missed']) {
         final call = MebablCallSession.fromJson({
-          'id': '11111111-1111-4111-8111-111111111111',
-          'conversationId': '22222222-2222-4222-8222-222222222222',
-          'initiatorUserId': '33333333-3333-4333-8333-333333333333',
+          'id': callId,
+          'conversationId': conversationId,
+          'initiatorAccountId': accountId,
           'callType': 'audio',
           'status': status,
           'startedAtUtc': '2026-11-27T08:30:00Z',
@@ -49,25 +63,62 @@ void main() {
     });
   });
 
-  test('parses the paged call history contract', () {
-    final page = MebablCallHistoryPage.fromJson({
-      'items': [
-        {
-          'id': '11111111-1111-4111-8111-111111111111',
-          'conversationId': '22222222-2222-4222-8222-222222222222',
-          'initiatorUserId': '33333333-3333-4333-8333-333333333333',
-          'callType': 'audio',
-          'status': 'Ended',
-          'startedAtUtc': '2026-11-27T08:30:00Z',
-        },
-      ],
-      'total': 12,
-      'offset': 0,
-      'limit': 10,
+  group('MebablCallHistoryPage', () {
+    const callId = '11111111-1111-4111-8111-111111111111';
+    const conversationId = '22222222-2222-4222-8222-222222222222';
+    const accountId = '33333333-3333-4333-8333-333333333333';
+
+    test('parses cursor-based history', () {
+      final page = MebablCallHistoryPage.fromJson({
+        'items': [
+          {
+            'id': callId,
+            'conversationId': conversationId,
+            'initiatorAccountId': accountId,
+            'callType': 'audio',
+            'status': 'Ended',
+            'startedAtUtc': '2026-11-27T08:30:00Z',
+          },
+        ],
+        'hasMore': true,
+        'nextCursor': 'opaque-cursor',
+      });
+
+      expect(page.items, hasLength(1));
+      expect(page.hasMore, isTrue);
+      expect(page.nextCursor, 'opaque-cursor');
     });
 
-    expect(page.items, hasLength(1));
-    expect(page.total, 12);
-    expect(page.hasMore, isTrue);
+    test('preserves opaque cursor exactly without trimming', () {
+      const cursor = '  opaque-cursor==  ';
+      final page = MebablCallHistoryPage.fromJson({
+        'items': <Object?>[],
+        'hasMore': true,
+        'nextCursor': cursor,
+      });
+
+      expect(page.nextCursor, cursor);
+    });
+
+    test('rejects more-results response without a cursor', () {
+      expect(
+        () => MebablCallHistoryPage.fromJson({
+          'items': <Object?>[],
+          'hasMore': true,
+          'nextCursor': null,
+        }),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
+    test('does not report more results for a terminal page', () {
+      final page = MebablCallHistoryPage.fromJson({
+        'items': <Object?>[],
+        'hasMore': false,
+        'nextCursor': null,
+      });
+
+      expect(page.hasMore, isFalse);
+    });
   });
 }

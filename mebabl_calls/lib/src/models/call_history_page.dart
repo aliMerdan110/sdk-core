@@ -2,18 +2,14 @@ import 'call_session.dart';
 
 class MebablCallHistoryPage {
   final List<MebablCallSession> items;
-  final int total;
-  final int offset;
-  final int limit;
+  final bool hasMore;
+  final String? nextCursor;
 
   const MebablCallHistoryPage({
     required this.items,
-    required this.total,
-    required this.offset,
-    required this.limit,
+    required this.hasMore,
+    this.nextCursor,
   });
-
-  bool get hasMore => offset + items.length < total;
 
   factory MebablCallHistoryPage.fromJson(Object? source) {
     final json = _asMap(source);
@@ -23,11 +19,23 @@ class MebablCallHistoryPage {
         'The call history response has no items array.',
       );
     }
+
+    final nextCursor = json['nextCursor'] is String
+        ? json['nextCursor'] as String
+        : null;
+    final hasMoreValue = json['hasMore'];
+    final hasMore = hasMoreValue is bool ? hasMoreValue : nextCursor != null;
+
+    if (hasMore && (nextCursor == null || nextCursor.isEmpty)) {
+      throw const FormatException(
+        'A call history page with more items must include nextCursor.',
+      );
+    }
+
     return MebablCallHistoryPage(
       items: rawItems.map(MebablCallSession.fromJson).toList(growable: false),
-      total: _intValue(json['total']) ?? 0,
-      offset: _intValue(json['offset']) ?? 0,
-      limit: _intValue(json['limit']) ?? rawItems.length,
+      hasMore: hasMore,
+      nextCursor: nextCursor?.isEmpty == true ? null : nextCursor,
     );
   }
 }
@@ -37,6 +45,3 @@ Map<String, dynamic> _asMap(Object? source) {
   if (source is Map) return Map<String, dynamic>.from(source);
   throw const FormatException('Invalid call history response.');
 }
-
-int? _intValue(Object? value) =>
-    value is num ? value.toInt() : int.tryParse(value?.toString() ?? '');

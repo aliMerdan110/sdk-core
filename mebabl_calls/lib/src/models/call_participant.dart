@@ -1,5 +1,5 @@
 class MebablCallParticipant {
-  final String userId;
+  final String accountId;
   final bool isInitiator;
   final String status;
   final DateTime? joinedAtUtc;
@@ -12,7 +12,7 @@ class MebablCallParticipant {
   final DateTime? lastQualityReportedAtUtc;
 
   const MebablCallParticipant({
-    required this.userId,
+    required this.accountId,
     required this.isInitiator,
     required this.status,
     this.joinedAtUtc,
@@ -30,7 +30,7 @@ class MebablCallParticipant {
   factory MebablCallParticipant.fromJson(Object? source) {
     final json = _asMap(source, 'call participant');
     return MebablCallParticipant(
-      userId: _requiredString(json, 'userId'),
+      accountId: _requiredString(json, 'accountId'),
       isInitiator: _boolValue(json['isInitiator']),
       status: _stringValue(json['status'], fallback: 'unknown'),
       joinedAtUtc: _dateValue(json['joinedAtUtc']),

@@ -1,21 +1,37 @@
+## 2.1.2
+
+- Fixes the `use_null_aware_elements` analyzer info in call-history query parameters.
+- Preserves the existing behavior: omit `cursor` when null and pass it unchanged when present.
+
+## 2.1.1
+
+- Aligns the Chat dependency with `mebabl_chat ^4.1.1` and Project Media Audio support.
+- Retains the authenticated RealtimeHub and WebRTC call signaling contract.
+
 # Changelog
 
-## 1.2.0
+## 2.1.0
 
-- Updated the Chat dependency to `mebabl_chat: ^2.0.0`.
-- Reuses the Chat package's shared authenticated RealtimeHub connection; call media remains ephemeral WebRTC and is not stored as files.
+- Align `mebabl_core` with `^1.6.1` and shared Chat Realtime with `^4.1.0`.
+- Raise the minimum supported Dart and Flutter SDK versions to 3.9.2 and 3.35.0.
+- Preserve opaque call-history cursors exactly; no trimming or normalization is applied.
+- Replace stale legacy User/offset paging tests with Project Account and cursor contract tests.
 
 
-## 1.1.0
+## 2.0.0
 
-- Added authenticated call history and detail access.
-- Added SignalR call lifecycle and WebRTC SDP/ICE signaling integration.
-- Added direct and small-group peer-mesh calls.
-- Added microphone/camera controls, remote stream access and quality reporting.
-- Restore call SignalR group membership after transport reconnect via the backend `RejoinCall` hub method.
-- Refresh authoritative call state after reconnect and release local media when the server call ended while disconnected.
-- Prevent one invitee's expiration or another call's participant-left event from tearing down the current call.
-- Support streamless Unified Plan tracks and dispose remote streams/peer resources when participants leave.
-- Add camera switching, speakerphone routing and call DTO contract tests.
-- Enforce an SDK-side mesh limit of 8 participants including the caller.
-- Constrain `flutter_webrtc` to the tested API-compatible 1.6.x line until 1.7.x receives a local compatibility build.
+- Moved call ownership and participants to the canonical Project/Account model.
+- Replaced `currentUserId`, `participantUserIds`, `userId`, and
+  `initiatorUserId` with their Account-scoped equivalents.
+- Updated the shared Realtime dependency to `mebabl_chat: ^4.0.0`.
+- Replaced offset-based call history paging with opaque cursor pagination.
+- Calls are now project-wide across client applications; application identity
+  is used only for authenticated connection/session routing.
+- Removed compatibility with the legacy Application/User call contract.
+
+## 1.3.0
+
+- Updated the shared Realtime dependency to `mebabl_chat: ^3.0.1`.
+- Revalidated REST and SignalR contracts against the then-current backend.
+- Kept live WebRTC media ephemeral; recording uploads belong to Project Media.
+- Removed a duplicate model test suite and expanded typed call event accessors.
