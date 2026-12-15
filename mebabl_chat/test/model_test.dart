@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mebabl_chat/mebabl_chat.dart';
 
@@ -7,7 +9,7 @@ void main() {
       final message = MebablChatMessage.fromJson({
         'id': 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
         'conversationId': 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-        'senderId': 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+        'senderAccountId': 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
         'clientMessageId': 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
         'sequence': 12,
         'messageType': 'text',
@@ -27,6 +29,23 @@ void main() {
     });
   });
 
+  group('MebablChatAttachmentContent', () {
+    test('exposes streamed content metadata for partial responses', () {
+      final content = MebablChatAttachmentContent(
+        stream: Stream.value(Uint8List.fromList([1, 2, 3])),
+        contentType: 'image/webp',
+        contentLength: 3,
+        contentRange: 'bytes 0-2/10',
+        statusCode: 206,
+      );
+
+      expect(content.contentType, 'image/webp');
+      expect(content.contentLength, 3);
+      expect(content.contentRange, 'bytes 0-2/10');
+      expect(content.statusCode, 206);
+    });
+  });
+
   group('MebablChatService', () {
     test('generates a UUID client message id', () {
       final id = MebablChatService.createClientMessageId();
@@ -40,8 +59,11 @@ void main() {
   });
 
   group('Backend contract models', () {
-    test('parses conversations returned as GetConversationsResponse array', () {
-      final page = MebablChatConversationPage.fromJson([
+    test('parses the Project Account inbox cursor-page envelope', () {
+      final page = MebablChatConversationPage.fromJson({
+        'hasMore': true,
+        'nextCursor': 'opaque-next-cursor',
+        'items': [
         {
           'id': 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
           'title': null,
@@ -59,8 +81,11 @@ void main() {
           'lastReadSequence': 7,
           'unreadCount': 1,
         },
-      ]);
+        ],
+      });
 
+      expect(page.hasMore, isTrue);
+      expect(page.nextCursor, 'opaque-next-cursor');
       expect(page.items.single.isGroup, isFalse);
       expect(page.items.single.participantIds, hasLength(2));
       expect(page.items.single.lastSequence, 8);
@@ -94,7 +119,7 @@ void main() {
           {
             'id': 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
             'conversationId': 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-            'senderId': 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+            'senderAccountId': 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
             'content': 'Page item',
             'messageType': 'text',
             'isEdited': false,
@@ -128,7 +153,7 @@ void main() {
             'id': 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
             'sequence': 5,
             'eventSequence': 11,
-            'senderId': 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+            'senderAccountId': 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
             'clientMessageId': null,
             'content': 'Hello',
             'messageType': 'text',
@@ -158,7 +183,7 @@ void main() {
             'id': 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
             'sequence': 5,
             'eventSequence': 12,
-            'senderId': 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+            'senderAccountId': 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
             'content': '',
             'messageType': 'text',
             'isEdited': false,
@@ -173,27 +198,11 @@ void main() {
       expect(sync.nextEventSequence, 12);
     });
 
-    test('encodes a shared post as a schema-versioned Chat message', () {
-      const payload = MebablChatPostSharePayload(
-        postId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-      );
-      expect(payload.toJson(), {
-        'schemaVersion': 1,
-        'postId': 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-      });
-      expect(
-        MebablChatPostSharePayload.tryParseContent(
-          '{"schemaVersion":1,"postId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}',
-        )?.postId,
-        'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-      );
-    });
-
     test('parses explicit and inferred message read receipts', () {
       final read = MebablChatMessageRead.fromJson({
         'id': null,
         'messageId': 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
-        'userId': 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+        'accountId': 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
         'readAt': '2026-11-23T11:00:00Z',
         'isInferredFromConversationCursor': true,
       });
@@ -215,14 +224,14 @@ void main() {
         ],
         'participants': [
           {
-            'userId': 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+            'accountId': 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
             'username': 'sam',
             'displayName': 'Sam',
             'avatarUrl': 'https://cdn.example.test/sam.jpg',
             'isAdmin': true,
           },
           {
-            'userId': 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+            'accountId': 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
             'username': 'lee',
             'displayName': 'Lee',
             'avatarUrl': null,
@@ -233,7 +242,7 @@ void main() {
         'lastMessage': {
           'id': 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
           'conversationId': 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-          'senderId': 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+          'senderAccountId': 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
           'content': 'See you soon',
           'messageType': 'text',
           'sequence': 9,
@@ -315,6 +324,9 @@ void main() {
 
       expect(json['mediaAssetId'], input.mediaAssetId);
       expect(json.containsKey('storedFileId'), isFalse);
+      expect(json.containsKey('bucketId'), isFalse);
+      expect(json.containsKey('storageKey'), isFalse);
+      expect(json.containsKey('providerKey'), isFalse);
     });
   });
 

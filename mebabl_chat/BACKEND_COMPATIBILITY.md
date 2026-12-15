@@ -1,61 +1,92 @@
-# Backend compatibility — mebabl_chat 2.0.0
+# Backend compatibility — mebabl_chat 4.1.1
 
-This release targets the Chat API and unified Project Media service in backend
-phases 43–47. All Chat REST and realtime operations use the shared
-`MebablCore` instance and the authenticated Application User JWT.
+This release targets the Project-owned Chat API at `/api/sdk/chat`, the shared
+SignalR hub at `/hubs/realtime`, and Project Media through `mebabl_storage`
+2.0.2. The API authenticates the current Application session, then resolves the
+canonical Project `Account` from that session. Application identity establishes
+the client connection; it does not partition conversations, membership,
+privacy, blocking, messages, reads, reactions, pins, or retention settings.
+
+## Identity contract
+
+- Use `accountId` for conversation participants, participant management,
+  read receipts, reactions, presence events, and block operations.
+- Use `senderAccountId` and `forwardedFromAccountId` for message author fields.
+- Use `pinnedByAccountId` for pinned message records.
+- Create conversations with `participantAccountIds`.
+- Never pass `ApplicationUser.Id` as a Chat participant identity.
+- Project-scoped conversations are shared by the Project's client applications.
 
 ## Media contract
 
-- Upload originals with `mebabl_storage` through `POST /api/sdk/media/upload`.
-- Wait until the returned `MediaAsset` reaches `Ready`.
-- Attach the asset by `mediaAssetId`; Chat never accepts a device path, bucket,
-  provider key, storage key, or legacy `storedFileId`.
-- Read attachment bytes through `MebablStorageService.createDeliveryLink`.
-  The server authorizes the media against the current Project and readable
-  parent resource before issuing the short-lived ticket.
-- `DELETE /api/sdk/chat/attachments/{attachmentId}` detaches the attachment
-  from its message. It does not delete the shared MediaAsset.
-- Delete an unreferenced MediaAsset separately through `mebabl_storage`.
-  The backend rejects deletion while any protected resource still references it.
+- Upload originals through `mebabl_storage`; the backend resolves the Project
+  bucket and owns physical storage keys.
+- Wait for `MediaAsset` readiness before creating an attachment.
+- `mediaAssetId` is required for every attachment. Chat does not accept device
+  paths, bucket identifiers, provider names, object keys, or legacy stored-file
+  identifiers.
+- Read private attachment bytes only through
+  `GET /api/sdk/chat/attachments/{attachmentId}/content`. Authorization is
+  derived from the parent message and current active Project conversation
+  membership; optional byte ranges are forwarded.
+- `DELETE /api/sdk/chat/attachments/{attachmentId}` removes the Chat reference
+  only. It never deletes a shared MediaAsset.
+- Unreferenced assets are deleted separately through `mebabl_storage`; backend
+  media-reference checks remain authoritative.
+- The SDK does not expose media delivery URLs for private Chat attachments.
 
-## Verified routes
+## REST routes
+
+All routes below are relative to `/api/sdk/chat` and require an authenticated
+Application session whose Account is active in the same Project.
 
 | Capability | HTTP contract |
 |---|---|
-| Create/list conversations | `POST/GET /api/sdk/chat/conversations` |
-| Conversation details | `GET /conversations/{conversationId}` |
-| Rename conversation | `PATCH /conversations/{conversationId}` |
-| Participant list and presence | `GET /conversations/{id}/participants` and `/presence` |
-| Add/remove/leave participant | `POST /conversations/{id}/participants`, `DELETE /conversations/{id}/participants/{userId}`, `POST /conversations/{id}/leave` |
-| Promote/demote participant | `PUT /conversations/{id}/participants/{userId}/admin` |
+| Create/list conversations | `POST/GET /conversations`; inbox uses `cursor`, `limit`, `includeArchived` and returns `{ items, hasMore, nextCursor }` |
+| Conversation details | `GET/PATCH /conversations/{conversationId}` |
+| Participants and presence | `GET /conversations/{id}/participants` and `/presence` |
+| Add/remove/leave participant | `POST /conversations/{id}/participants`, `DELETE /conversations/{id}/participants/{accountId}`, `POST /conversations/{id}/leave` |
+| Participant role | `PUT /conversations/{id}/participants/{accountId}/admin` |
 | Inbox preferences | `PUT /conversations/{id}/preferences` |
-| Messages, pages and sync | `GET /conversations/{id}/messages`, `/messages/page`, `/messages/sync` |
-| Send/edit/delete | `POST /conversations/{id}/messages`, `PUT` or `PATCH /messages/{messageId}`, `DELETE /messages/{messageId}` |
-| Delivery/read cursor | `PUT /conversations/{id}/delivered` and `PUT /conversations/{id}/read` |
-| Per-message readers | `GET /messages/{messageId}/reads` |
-| Reactions | `GET/POST /messages/{id}/reactions`, `DELETE /messages/{id}/reactions?reaction=...` |
-| Threads/search | `GET /messages/{id}/thread`, `GET /conversations/{id}/messages/search` |
-| Voice and attachments | `POST /conversations/{id}/voice-messages`, `POST/GET /messages/{id}/attachments` |
-| Pins and forward | `GET /conversations/{id}/pinned-messages`, `POST/DELETE /conversations/{id}/messages/{messageId}/pin`, `POST /messages/{messageId}/forward` |
-| Privacy and blocks | `GET/PUT /privacy`, `POST/DELETE /users/{userId}/block`, `GET /blocked-users` |
-| Detach message attachment | `DELETE /attachments/{attachmentId}` |
-| Chat realtime | `/hubs/realtime` using `JoinConversation`, `LeaveConversation`, `StartTyping`, and `StopTyping` |
+| Message history pages | `GET /conversations/{id}/messages/page` (exclusive `beforeSequence` cursor) |
+| Message synchronization | `GET /conversations/{id}/messages/sync` (`afterEventSequence` cursor) |
+| Search and threads | `GET /conversations/{id}/messages/search`, `GET /messages/{messageId}/thread` |
+| Send voice or text | `POST /conversations/{id}/voice-messages`, `POST /conversations/{id}/messages` |
+| Edit/delete/forward | `PATCH /messages/{messageId}`, `DELETE /messages/{messageId}`, `POST /messages/{messageId}/forward` |
+| Delivery/read cursors | `PUT /conversations/{id}/delivered`, `PUT /conversations/{id}/read`, `PUT /messages/{messageId}/read` |
+| Readers and reactions | `GET /messages/{messageId}/reads`, `GET/POST /messages/{id}/reactions`, `DELETE /messages/{id}/reactions?reaction=...` |
+| Pins | `GET /conversations/{id}/pinned-messages`, `POST/DELETE /conversations/{id}/messages/{messageId}/pin` |
+| Attachments | `POST/GET /messages/{messageId}/attachments`, `GET /attachments/{attachmentId}/content`, `DELETE /attachments/{attachmentId}` |
+| Privacy and blocks | `GET/PUT /privacy`, `POST/DELETE /accounts/{accountId}/block`, `GET /blocked-users` |
 
-## Message and attachment lifecycle
+Conversation inbox pagination is cursor-based. The cursor is opaque, bound to
+Project, Account, and `includeArchived`, and must be passed back unchanged.
+Message history uses the monotonic conversation sequence as an exclusive cursor
+(`beforeSequence`); incremental recovery uses `afterEventSequence`. The legacy
+offset-based message route is not part of this contract. The `senderAccountId`
+query parameter filters message search by author.
 
-- Chat attachment rows reference `MediaAssetId`.
-- Removing an attachment soft-deletes the Chat reference only.
-- The shared MediaAsset remains available to other modules that reference it.
-- Deleting the MediaAsset is a separate Storage SDK operation and is only
-  allowed after protected references have been removed.
-- Voice messages are created atomically with their MediaAsset reference.
-- The service rolls back an incomplete `sendMessage` operation by deleting the
-  newly created message when one of its requested attachments cannot be added.
-  It never deletes caller-supplied shared MediaAssets.
+Project retention is managed by the Developer Console at
+`/api/projects/{projectId}/chat/settings` (GET/PUT). There is no SDK endpoint for
+per-Application Chat retention because the policy belongs to the Project.
 
-## Realtime and recovery
+## Realtime contract
 
-The hub path is `/hubs/realtime`. Join/leave use `JoinConversation` and
-`LeaveConversation`; typing uses `StartTyping` and `StopTyping`. Realtime events
-are hints, not a durable queue. Use `/messages/sync` to recover missed changes
-after reconnect.
+The SignalR hub path is `/hubs/realtime`. The SDK joins project-owned
+conversation groups with `JoinConversation` and `LeaveConversation`, and sends
+typing signals with `StartTyping` and `StopTyping`.
+
+Events include `messageReceived`, `messageUpdated`, `messageDeleted`,
+`messageRead`, `reactionAdded`, `reactionRemoved`, `conversationDelivered`,
+`conversationRead`, `conversationUpdated`, `attachmentAdded`,
+`attachmentRemoved`, `participantAdded`, `participantRemoved`,
+`participantLeft`, `participantRoleChanged`, `userTyping`, and
+`userStoppedTyping`, plus the separate call-signaling events.
+
+Realtime events are best-effort hints. Message event sequence numbers and the
+`/messages/sync` endpoint provide durable recovery after reconnect. Chat
+conversation groups are Project-scoped; Realtime Channels and call sessions
+remain separately scoped resources.
+
+
+Media kinds use the backend persisted values: Image=1, Video=2, Audio=3, File=4. Voice-message upload requires an Audio MediaAsset and is processed by the Project Media Engine before attachment.

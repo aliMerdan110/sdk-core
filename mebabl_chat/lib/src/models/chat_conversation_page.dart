@@ -13,25 +13,24 @@ class MebablChatConversationPage {
   });
 
   factory MebablChatConversationPage.fromJson(Object? value) {
-    if (value is List) {
-      return MebablChatConversationPage(
-        items: readItems(value, 'conversations')
-            .map(MebablChatConversation.fromJson)
-            .toList(growable: false),
-        hasMore: false,
-      );
-    }
     final json = asJsonMap(value, 'conversation page');
-    final raw = json['items'] ?? json['conversations'] ?? json['data'];
+    final raw = json['items'];
     if (raw is! List) {
       throw const FormatException('Conversation page must contain an items array.');
+    }
+    if (json['hasMore'] is! bool) {
+      throw const FormatException('Conversation page must contain a hasMore boolean.');
+    }
+    final cursor = optionalString(json, 'nextCursor');
+    if (json['hasMore'] == true && (cursor == null || cursor.isEmpty)) {
+      throw const FormatException('A non-final conversation page must contain nextCursor.');
     }
     return MebablChatConversationPage(
       items: raw
           .map((item) => MebablChatConversation.fromJson(asJsonMap(item, 'conversation')))
           .toList(growable: false),
-      hasMore: json['hasMore'] == true,
-      nextCursor: optionalString(json, 'nextCursor'),
+      hasMore: json['hasMore'] as bool,
+      nextCursor: cursor,
     );
   }
 }

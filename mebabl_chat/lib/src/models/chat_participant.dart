@@ -1,7 +1,7 @@
 import 'json_helpers.dart';
 
 class MebablChatParticipant {
-  final String userId;
+  final String accountId;
   final String? displayName;
   final String? avatarUrl;
   final String role;
@@ -12,7 +12,7 @@ class MebablChatParticipant {
   final bool? isOnline;
 
   const MebablChatParticipant({
-    required this.userId,
+    required this.accountId,
     this.displayName,
     this.avatarUrl,
     this.role = 'member',
@@ -26,7 +26,7 @@ class MebablChatParticipant {
   factory MebablChatParticipant.fromJson(Map<String, dynamic> json) {
     final isAdmin = json['isAdmin'] == true;
     return MebablChatParticipant(
-      userId: requiredString(json, 'userId'),
+      accountId: requiredString(json, 'accountId'),
       displayName: optionalString(json, 'displayName') ?? optionalString(json, 'name'),
       avatarUrl: optionalString(json, 'avatarUrl'),
       role: optionalString(json, 'role') ?? (isAdmin ? 'admin' : 'member'),
@@ -39,7 +39,7 @@ class MebablChatParticipant {
   }
 
   Map<String, dynamic> toJson() => {
-        'userId': userId,
+        'accountId': accountId,
         'displayName': displayName,
         'avatarUrl': avatarUrl,
         'role': role,

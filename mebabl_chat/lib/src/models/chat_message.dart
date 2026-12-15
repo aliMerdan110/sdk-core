@@ -5,7 +5,7 @@ import 'json_helpers.dart';
 class MebablChatMessage {
   final String id;
   final String conversationId;
-  final String senderId;
+  final String senderAccountId;
   final String? clientMessageId;
   final int sequence;
   final String type;
@@ -26,7 +26,7 @@ class MebablChatMessage {
   const MebablChatMessage({
     required this.id,
     required this.conversationId,
-    required this.senderId,
+    required this.senderAccountId,
     this.clientMessageId,
     required this.sequence,
     required this.type,
@@ -56,7 +56,7 @@ class MebablChatMessage {
     return MebablChatMessage(
       id: id,
       conversationId: conversationId,
-      senderId: senderId,
+      senderAccountId: senderAccountId,
       clientMessageId: clientMessageId,
       sequence: sequence,
       type: type,
@@ -82,7 +82,7 @@ class MebablChatMessage {
     return MebablChatMessage(
       id: requiredString(json, 'id', alias: 'messageId'),
       conversationId: requiredString(json, 'conversationId'),
-      senderId: requiredString(json, 'senderId'),
+      senderAccountId: requiredString(json, 'senderAccountId'),
       clientMessageId: optionalString(json, 'clientMessageId'),
       sequence: intValue(json['sequence'] ?? json['messageSequence']),
       type: optionalString(json, 'type') ?? optionalString(json, 'messageType') ?? 'text',
@@ -114,7 +114,7 @@ class MebablChatMessage {
   Map<String, dynamic> toJson() => {
         'id': id,
         'conversationId': conversationId,
-        'senderId': senderId,
+        'senderAccountId': senderAccountId,
         'clientMessageId': clientMessageId,
         'sequence': sequence,
         'type': type,

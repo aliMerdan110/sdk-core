@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'json_helpers.dart';
 
-/// A chat attachment referencing one shared Project MediaAsset.
+/// A Chat attachment record backed by a shared Project MediaAsset.
 class MebablChatAttachment {
   final String id;
   final String mediaAssetId;

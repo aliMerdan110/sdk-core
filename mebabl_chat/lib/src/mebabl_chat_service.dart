@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:mebabl_core/mebabl_core.dart';
 import 'package:mebabl_storage/mebabl_storage.dart';
 
 import 'models/chat_attachment.dart';
+import 'models/chat_attachment_content.dart';
 import 'models/chat_attachment_input.dart';
 import 'models/chat_conversation.dart';
 import 'models/chat_conversation_page.dart';
@@ -16,7 +18,6 @@ import 'models/chat_message_read.dart';
 import 'models/chat_message_sync_page.dart';
 import 'models/chat_participant.dart';
 import 'models/chat_pinned_message.dart';
-import 'models/chat_post_share.dart';
 import 'models/chat_reaction.dart';
 import 'models/chat_thread.dart';
 import 'models/json_helpers.dart';
@@ -24,8 +25,8 @@ import 'models/json_helpers.dart';
 /// REST SDK for the current `/api/sdk/chat` backend contract.
 ///
 /// This client intentionally mirrors SdkChatController request names and
-/// routes. Files must be uploaded to Storage/Media before they are attached to
-/// a message.
+/// routes. New files are uploaded to Project Media through mebabl_storage
+/// before their MediaAsset IDs are attached to a message.
 class MebablChatService {
   static const String defaultBasePath = '/api/sdk/chat';
   static const int maximumPageSize = 100;
@@ -61,47 +62,34 @@ class MebablChatService {
   /// Releases only a Media service created internally by this Chat service.
   /// Injected shared Media services remain owned by the application.
   void dispose() {
-    if (_ownsMediaService) mediaService.dispose();
+    if (_ownsMediaService) {
+      mediaService.dispose();
+    }
   }
 
-  /// The backend is offset/limit based and returns a plain JSON array.
-  /// [page]/[pageSize] remain accepted for source compatibility and are
-  /// translated to the backend's offset/limit query parameters.
+  /// Reads the Project Account inbox using an opaque, query-bound cursor.
+  /// Cursors must be passed back unchanged; they cannot be reused by another
+  /// Account, Project, or archived-inbox query.
   Future<MebablChatConversationPage> getConversations({
-    int? offset,
-    int? limit,
-    int? page,
-    int? pageSize,
     String? cursor,
+    int limit = 50,
     bool includeArchived = false,
     CancelToken? cancelToken,
   }) async {
-    if (cursor != null && cursor.trim().isNotEmpty) {
-      throw ArgumentError('The current Chat API uses offset/limit, not cursors.');
+    if (limit < 1 || limit > 100) {
+      throw RangeError.range(limit, 1, 100, 'limit');
     }
-    final resolvedOffset = offset ?? (((page ?? 1) - 1) * (pageSize ?? 50));
-    final resolvedLimit = limit ?? pageSize ?? 50;
-    _validateOffsetLimit(resolvedOffset, resolvedLimit);
-
     final response = await core.http.get<Object>(
       '$basePath/conversations',
       queryParameters: {
-        'offset': resolvedOffset,
-        'limit': resolvedLimit,
+        if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+        'limit': limit,
         'includeArchived': includeArchived,
       },
       authMode: MebablAuthMode.user,
       cancelToken: cancelToken,
     );
-    final parsed = MebablChatConversationPage.fromJson(response.data);
-    // GetConversations currently returns a plain array rather than a page
-    // envelope. A full page may have more rows, so callers can request the
-    // next offset without depending on a cursor the backend does not expose.
-    return MebablChatConversationPage(
-      items: parsed.items,
-      hasMore: parsed.hasMore || parsed.items.length == resolvedLimit,
-      nextCursor: null,
-    );
+    return MebablChatConversationPage.fromJson(response.data);
   }
 
   /// Creates a direct or group conversation using CreateConversationCommand.
@@ -109,7 +97,7 @@ class MebablChatService {
   /// supplied participant IDs must contain only the other users.
   Future<MebablChatConversation> createConversation({
     required String type,
-    required Iterable<String> participantUserIds,
+    required Iterable<String> participantAccountIds,
     String? title,
     CancelToken? cancelToken,
   }) async {
@@ -118,8 +106,8 @@ class MebablChatService {
       throw ArgumentError.value(type, 'type', 'Conversation type must be direct or group.');
     }
 
-    final participants = participantUserIds
-        .map((id) => _requireGuid(id, 'participantUserIds'))
+    final participants = participantAccountIds
+        .map((id) => _requireGuid(id, 'participantAccountIds'))
         .toSet()
         .toList(growable: false);
     if (participants.isEmpty) {
@@ -140,7 +128,7 @@ class MebablChatService {
       data: {
         'title': normalizedTitle,
         'isGroup': normalizedType == 'group',
-        'participantUserIds': participants,
+        'participantAccountIds': participants,
       },
       authMode: MebablAuthMode.user,
       cancelToken: cancelToken,
@@ -187,12 +175,12 @@ class MebablChatService {
   /// Promotes or demotes a participant through the dedicated admin endpoint.
   Future<void> setParticipantAdmin({
     required String conversationId,
-    required String userId,
+    required String accountId,
     required bool isAdmin,
     CancelToken? cancelToken,
   }) async {
     final conversation = _requireGuid(conversationId, 'conversationId');
-    final user = _requireGuid(userId, 'userId');
+    final user = _requireGuid(accountId, 'accountId');
     await core.http.put<void>(
       '$basePath/conversations/$conversation/participants/$user/admin',
       data: {'isAdmin': isAdmin},
@@ -233,16 +221,16 @@ class MebablChatService {
 
   Future<void> addParticipant({
     required String conversationId,
-    required String userId,
+    required String accountId,
     String role = 'member',
     CancelToken? cancelToken,
   }) async {
     final conversation = _requireGuid(conversationId, 'conversationId');
-    final user = _requireGuid(userId, 'userId');
+    final user = _requireGuid(accountId, 'accountId');
     final normalizedRole = role.trim().toLowerCase();
     await core.http.post<void>(
       '$basePath/conversations/$conversation/participants',
-      data: {'userId': user, 'isAdmin': normalizedRole == 'admin'},
+      data: {'accountId': user, 'isAdmin': normalizedRole == 'admin'},
       authMode: MebablAuthMode.user,
       cancelToken: cancelToken,
     );
@@ -250,11 +238,11 @@ class MebablChatService {
 
   Future<void> removeParticipant({
     required String conversationId,
-    required String userId,
+    required String accountId,
     CancelToken? cancelToken,
   }) async {
     final conversation = _requireGuid(conversationId, 'conversationId');
-    final user = _requireGuid(userId, 'userId');
+    final user = _requireGuid(accountId, 'accountId');
     await core.http.delete<void>(
       '$basePath/conversations/$conversation/participants/$user',
       authMode: MebablAuthMode.user,
@@ -273,44 +261,6 @@ class MebablChatService {
       authMode: MebablAuthMode.user,
       cancelToken: cancelToken,
     );
-  }
-
-  /// Offset-based endpoint exposed by SdkChatController.
-  Future<MebablChatMessagePage> getMessages({
-    required String conversationId,
-    int offset = 0,
-    int limit = 50,
-    int? beforeSequence,
-    int? afterSequence,
-    CancelToken? cancelToken,
-  }) async {
-    final id = _requireGuid(conversationId, 'conversationId');
-    if (beforeSequence != null && afterSequence != null) {
-      throw ArgumentError('Use beforeSequence or afterSequence, not both.');
-    }
-    _validateOffsetLimit(offset, limit);
-
-    if (beforeSequence != null) {
-      return getMessagesPage(
-        conversationId: id,
-        beforeSequence: beforeSequence,
-        limit: limit,
-        cancelToken: cancelToken,
-      );
-    }
-    if (afterSequence != null) {
-      throw ArgumentError(
-        'The current controller does not expose afterSequence. Use syncMessages for incremental updates.',
-      );
-    }
-
-    final response = await core.http.get<Object>(
-      '$basePath/conversations/$id/messages',
-      queryParameters: {'offset': offset, 'limit': limit},
-      authMode: MebablAuthMode.user,
-      cancelToken: cancelToken,
-    );
-    return MebablChatMessagePage.fromJson(response.data);
   }
 
   /// Stable sequence-based page endpoint. The first page omits beforeSequence;
@@ -369,6 +319,7 @@ class MebablChatService {
   }) async {
     final id = _requireGuid(messageId, 'messageId');
     _validateLimit(limit);
+    _validateBeforeSequence(beforeSequence);
     final response = await core.http.get<Object>(
       '$basePath/messages/$id/thread',
       queryParameters: {
@@ -384,7 +335,7 @@ class MebablChatService {
   Future<MebablChatMessagePage> searchMessages({
     required String conversationId,
     required String query,
-    String? senderId,
+    String? senderAccountId,
     String? messageType,
     int? beforeSequence,
     int limit = 30,
@@ -400,12 +351,13 @@ class MebablChatService {
       );
     }
     _validateLimit(limit);
+    _validateBeforeSequence(beforeSequence);
     final response = await core.http.get<Object>(
       '$basePath/conversations/$conversation/messages/search',
       queryParameters: {
         'query': normalizedQuery,
         'limit': limit,
-        if (senderId != null) 'senderId': _requireGuid(senderId, 'senderId'),
+        if (senderAccountId != null) 'senderAccountId': _requireGuid(senderAccountId, 'senderAccountId'),
         if (messageType != null && messageType.trim().isNotEmpty)
           'messageType': messageType.trim(),
         'beforeSequence': ?beforeSequence,
@@ -425,7 +377,6 @@ class MebablChatService {
     String type = 'text',
     String? clientMessageId,
     String? replyToMessageId,
-    String? threadRootMessageId,
     Iterable<MebablChatAttachmentInput> attachments = const [],
     CancelToken? cancelToken,
   }) async {
@@ -438,12 +389,6 @@ class MebablChatService {
         'Message text must contain 1 to $maximumTextLength characters.',
       );
     }
-    if (threadRootMessageId != null) {
-      throw ArgumentError(
-        'The backend derives ThreadRootMessageId from ReplyToMessageId; do not send it separately.',
-      );
-    }
-
     final attachmentList = attachments.toList(growable: false);
     if (attachmentList.length > maximumAttachmentsPerMessage) {
       throw ArgumentError.value(attachments, 'attachments', 'Too many attachments.');
@@ -504,26 +449,6 @@ class MebablChatService {
     return message;
   }
 
-  Future<MebablChatMessage> sendPostShare({
-    required String conversationId,
-    required String postId,
-    String? clientMessageId,
-    String? replyToMessageId,
-    CancelToken? cancelToken,
-  }) {
-    final payload = MebablChatPostSharePayload(
-      postId: _requireGuid(postId, 'postId'),
-    );
-    return sendMessage(
-      conversationId: conversationId,
-      content: jsonEncode(payload.toJson()),
-      type: MebablChatPostSharePayload.messageType,
-      clientMessageId: clientMessageId,
-      replyToMessageId: replyToMessageId,
-      cancelToken: cancelToken,
-    );
-  }
-
   Future<MebablChatMessage> sendVoiceMessage({
     required String conversationId,
     required String mediaAssetId,
@@ -572,7 +497,7 @@ class MebablChatService {
     return MebablChatMessage(
       id: requiredString(result, 'messageId'),
       conversationId: requiredString(result, 'conversationId'),
-      senderId: requiredString(result, 'senderId'),
+      senderAccountId: requiredString(result, 'senderAccountId'),
       clientMessageId: optionalString(result, 'clientMessageId'),
       sequence: intValue(result['sequence']),
       type: 'voice',
@@ -593,7 +518,7 @@ class MebablChatService {
     if (normalized.isEmpty || normalized.length > maximumTextLength) {
       throw ArgumentError.value(content, 'content', 'Invalid message content.');
     }
-    final response = await core.http.put<Object>(
+    final response = await core.http.patch<Object>(
       '$basePath/messages/$id',
       data: {'content': normalized},
       authMode: MebablAuthMode.user,
@@ -622,7 +547,9 @@ class MebablChatService {
     CancelToken? cancelToken,
   }) async {
     final id = _requireGuid(conversationId, 'conversationId');
-    if (throughSequence < 0) throw ArgumentError.value(throughSequence, 'throughSequence');
+    if (throughSequence < 0) {
+      throw ArgumentError.value(throughSequence, 'throughSequence');
+    }
     await core.http.put<void>(
       '$basePath/conversations/$id/delivered',
       data: {'throughSequence': throughSequence},
@@ -672,27 +599,6 @@ class MebablChatService {
       '$basePath/conversations/$conversation/read',
       data: {'throughMessageId': message},
       authMode: MebablAuthMode.user,
-      cancelToken: cancelToken,
-    );
-  }
-
-  /// Compatibility wrapper. The current backend requires a message GUID, not
-  /// a numeric read sequence; pass [throughMessageId].
-  @Deprecated('Use markConversationAsRead with throughMessageId.')
-  Future<void> markRead({
-    required String conversationId,
-    String? throughMessageId,
-    int? lastReadSequence,
-    CancelToken? cancelToken,
-  }) async {
-    if (throughMessageId == null) {
-      throw ArgumentError(
-        'The current API requires throughMessageId. Numeric lastReadSequence is not accepted.',
-      );
-    }
-    await markConversationAsRead(
-      conversationId: conversationId,
-      throughMessageId: throughMessageId,
       cancelToken: cancelToken,
     );
   }
@@ -806,7 +712,9 @@ class MebablChatService {
         .map((value) => _requireGuid(value, 'targetConversationIds'))
         .toSet()
         .toList(growable: false);
-    if (targets.isEmpty) throw ArgumentError('At least one target conversation is required.');
+    if (targets.isEmpty) {
+      throw ArgumentError('At least one target conversation is required.');
+    }
 
     final forwarded = <MebablChatMessage>[];
     for (final target in targets) {
@@ -828,6 +736,8 @@ class MebablChatService {
     return forwarded;
   }
 
+  /// Updates only the supplied preferences. The backend applies these fields
+  /// independently, so this avoids a read-modify-write race with other devices.
   Future<void> updateConversationPreferences({
     required String conversationId,
     bool? isArchived,
@@ -840,57 +750,24 @@ class MebablChatService {
     if (clearMute && mutedUntilUtc != null) {
       throw ArgumentError('Do not set mutedUntilUtc while clearMute is true.');
     }
-
-    // The backend replaces all three preference values in one PUT. Resolve
-    // unspecified values first so changing one option never clears the others.
-    MebablChatConversation? current;
-    if (isArchived == null || isPinned == null ||
-        (!clearMute && mutedUntilUtc == null)) {
-      current = await _loadConversationPreferenceSnapshot(
-        id,
-        cancelToken: cancelToken,
-      );
+    if (isArchived == null &&
+        isPinned == null &&
+        mutedUntilUtc == null &&
+        !clearMute) {
+      throw ArgumentError('At least one conversation preference must be supplied.');
     }
-
-    final resolvedArchived = isArchived ?? current!.isArchived;
-    final resolvedPinned = isPinned ?? current!.isPinned;
-    final resolvedMute = clearMute
-        ? null
-        : (mutedUntilUtc ?? current?.mutedUntilUtc);
 
     await core.http.put<void>(
       '$basePath/conversations/$id/preferences',
       data: {
-        'isArchived': resolvedArchived,
-        'isPinnedInInbox': resolvedPinned,
-        'mutedUntilUtc': resolvedMute?.toUtc().toIso8601String(),
+        'isArchived': ?isArchived,
+        'isPinnedInInbox': ?isPinned,
+        if (mutedUntilUtc != null)
+          'mutedUntilUtc': mutedUntilUtc.toUtc().toIso8601String(),
+        if (clearMute) 'clearMute': true,
       },
       authMode: MebablAuthMode.user,
       cancelToken: cancelToken,
-    );
-  }
-
-  Future<MebablChatConversation> _loadConversationPreferenceSnapshot(
-    String conversationId, {
-    CancelToken? cancelToken,
-  }) async {
-    const pageSize = maximumPageSize;
-    for (var offset = 0; offset < pageSize * 100; offset += pageSize) {
-      final page = await getConversations(
-        offset: offset,
-        limit: pageSize,
-        includeArchived: true,
-        cancelToken: cancelToken,
-      );
-      for (final conversation in page.items) {
-        if (conversation.id.toLowerCase() == conversationId.toLowerCase()) {
-          return conversation;
-        }
-      }
-      if (page.items.length < pageSize) break;
-    }
-    throw StateError(
-      'The conversation was not found in the current user inbox; preferences were not changed.',
     );
   }
 
@@ -940,18 +817,62 @@ class MebablChatService {
     );
   }
 
-  /// Issues a short-lived Project Media delivery link after the backend
-  /// authorizes the current user against the chat attachment reference.
-  Future<MebablMediaDeliveryLink> createAttachmentDeliveryLink({
-    required MebablChatAttachment attachment,
-    MebablMediaVariantKind? variantKind,
+  /// Opens a chat attachment through the Chat API's membership-authorized
+  /// content endpoint. This endpoint enforces access to the parent message and
+  /// supports HTTP byte ranges for audio/video playback and large downloads.
+  Future<MebablChatAttachmentContent> openAttachmentContent({
+    required String attachmentId,
+    String? range,
     CancelToken? cancelToken,
-  }) {
-    return mediaService.createDeliveryLink(
-      mediaId: _requireGuid(attachment.mediaAssetId, 'attachment.mediaAssetId'),
-      variantKind: variantKind,
+  }) async {
+    final id = _requireGuid(attachmentId, 'attachmentId');
+    final normalizedRange = _normalizeByteRange(range);
+    final response = await core.http.dio.get<ResponseBody>(
+      '$basePath/attachments/$id/content',
+      cancelToken: cancelToken,
+      options: Options(
+        responseType: ResponseType.stream,
+        receiveTimeout: Duration.zero,
+        headers: normalizedRange == null ? null : {'Range': normalizedRange},
+        extra: {
+          MebablHttpClient.authModeExtraKey: MebablAuthMode.user,
+        },
+      ),
+    );
+
+    final body = response.data;
+    if (body == null) {
+      throw StateError('The Chat attachment content endpoint returned an empty stream.');
+    }
+
+    return MebablChatAttachmentContent(
+      stream: body.stream,
+      contentType: response.headers.value(Headers.contentTypeHeader),
+      contentLength: int.tryParse(
+        response.headers.value(Headers.contentLengthHeader) ?? '',
+      ),
+      contentRange: response.headers.value('content-range'),
+      statusCode: response.statusCode ?? 200,
+    );
+  }
+
+  /// Downloads a chat attachment into memory. Prefer [openAttachmentContent]
+  /// for large files or media playback to avoid buffering the entire file.
+  Future<Uint8List> downloadAttachmentContent({
+    required String attachmentId,
+    String? range,
+    CancelToken? cancelToken,
+  }) async {
+    final content = await openAttachmentContent(
+      attachmentId: attachmentId,
+      range: range,
       cancelToken: cancelToken,
     );
+    final builder = BytesBuilder(copy: false);
+    await for (final chunk in content.stream) {
+      builder.add(chunk);
+    }
+    return builder.takeBytes();
   }
 
   /// Uploads a local file through Project Media, waits for processing, then
@@ -960,6 +881,7 @@ class MebablChatService {
     required String messageId,
     required String filePath,
     String? fileName,
+    String? contentType,
     String kind = 'file',
     String? caption,
     int? durationMilliseconds,
@@ -973,6 +895,7 @@ class MebablChatService {
       filePath: filePath,
       visibility: MebablMediaVisibility.private,
       fileName: fileName,
+      contentType: contentType,
       onSendProgress: onSendProgress,
       cancelToken: cancelToken,
     );
@@ -1066,6 +989,7 @@ class MebablChatService {
     required String filePath,
     required int durationMilliseconds,
     String? fileName,
+    String? contentType,
     String? caption,
     Iterable<double> waveform = const [],
     Duration processingTimeout = const Duration(minutes: 3),
@@ -1076,6 +1000,7 @@ class MebablChatService {
     final uploaded = await mediaService.uploadFile(
       filePath: filePath,
       fileName: fileName,
+      contentType: contentType,
       visibility: MebablMediaVisibility.private,
       onSendProgress: onSendProgress,
       cancelToken: cancelToken,
@@ -1122,7 +1047,9 @@ class MebablChatService {
         mediaId: id,
         cancelToken: cancelToken,
       );
-      if (asset.status == MebablMediaProcessingStatus.ready) return asset;
+      if (asset.status == MebablMediaProcessingStatus.ready) {
+        return asset;
+      }
       if (asset.status == MebablMediaProcessingStatus.failed ||
           asset.status == MebablMediaProcessingStatus.rejected ||
           asset.status == MebablMediaProcessingStatus.deletionPending) {
@@ -1171,20 +1098,20 @@ class MebablChatService {
     );
   }
 
-  Future<void> blockUser({required String userId, CancelToken? cancelToken}) async {
-    final id = _requireGuid(userId, 'userId');
+  Future<void> blockUser({required String accountId, CancelToken? cancelToken}) async {
+    final id = _requireGuid(accountId, 'accountId');
     await core.http.post<void>(
-      '$basePath/users/$id/block',
+      '$basePath/accounts/$id/block',
       data: const <String, dynamic>{},
       authMode: MebablAuthMode.user,
       cancelToken: cancelToken,
     );
   }
 
-  Future<void> unblockUser({required String userId, CancelToken? cancelToken}) async {
-    final id = _requireGuid(userId, 'userId');
+  Future<void> unblockUser({required String accountId, CancelToken? cancelToken}) async {
+    final id = _requireGuid(accountId, 'accountId');
     await core.http.delete<void>(
-      '$basePath/users/$id/block',
+      '$basePath/accounts/$id/block',
       authMode: MebablAuthMode.user,
       cancelToken: cancelToken,
     );
@@ -1240,6 +1167,22 @@ class MebablChatService {
         '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
   }
 
+  String? _normalizeByteRange(String? range) {
+    final normalized = range?.trim();
+    if (normalized == null || normalized.isEmpty) {
+      return null;
+    }
+    if (!RegExp(r'^bytes=(?:\d+-\d*|-\d+)$', caseSensitive: false)
+        .hasMatch(normalized)) {
+      throw ArgumentError.value(
+        range,
+        'range',
+        'Range must contain one valid byte range, for example bytes=0-1023.',
+      );
+    }
+    return normalized;
+  }
+
   void _validateAttachmentInput(MebablChatAttachmentInput attachment) {
     _requireGuid(attachment.mediaAssetId, 'mediaAssetId');
     final kind = attachment.kind.trim().toLowerCase();
@@ -1266,15 +1209,15 @@ class MebablChatService {
     }
   }
 
-  void _validateOffsetLimit(int offset, int limit) {
-    if (offset < 0 || limit < 1 || limit > maximumPageSize) {
-      throw ArgumentError('offset must be >= 0 and limit must be 1..$maximumPageSize.');
-    }
-  }
-
   void _validateLimit(int limit) {
     if (limit < 1 || limit > maximumPageSize) {
       throw ArgumentError.value(limit, 'limit', 'Limit must be between 1 and $maximumPageSize.');
+    }
+  }
+
+  void _validateBeforeSequence(int? value) {
+    if (value != null && value <= 0) {
+      throw ArgumentError.value(value, 'beforeSequence', 'Sequence cursor must be positive.');
     }
   }
 
@@ -1288,7 +1231,9 @@ class MebablChatService {
   }
 
   String? _normalizeOptionalText(String? value, {required int maximumLength}) {
-    if (value == null || value.trim().isEmpty) return null;
+    if (value == null || value.trim().isEmpty) {
+      return null;
+    }
     final normalized = value.trim();
     if (normalized.length > maximumLength) {
       throw ArgumentError.value(value, 'text', 'Text exceeds $maximumLength characters.');

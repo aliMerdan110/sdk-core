@@ -1,30 +1,27 @@
-# mebabl_chat
+# mebabl_chat 4.1.1
 
-Flutter SDK for project-scoped conversations and realtime messaging. Chat uses
-the authenticated Application User session from the shared `MebablCore` and
-stores attachment references to the unified Project Media service.
+Flutter SDK for Project-scoped conversations, messaging, reactions, privacy,
+read state, realtime synchronization, and call signaling. Chat identity is the
+canonical `Account` in the Project; `ApplicationUser` is only the authenticated
+client projection used to establish the current session.
 
 ## Requirements
 
-- Dart `>=3.8.1 <4.0.0`
-- Flutter `>=3.32.0`
-- `mebabl_core: ^1.4.0`
-- `mebabl_storage: ^2.0.1`
+- Dart `>=3.9.2 <4.0.0`
+- Flutter `>=3.35.0`
+- `mebabl_core: ^1.6.1`
+- `mebabl_storage: ^2.3.0`
 
 ## Installation
 
 ```yaml
 dependencies:
-  mebabl_chat: ^2.0.0
-  mebabl_storage: ^2.0.1
+  mebabl_chat: ^4.1.1
+  mebabl_storage: ^2.3.0
 ```
 
-For a local SDK workspace, use path dependencies for `mebabl_core`,
-`mebabl_storage`, and `mebabl_chat`.
-
-## Initialize
-
-Create one Storage service and share it with Chat and other SDK modules:
+Use the same initialized `MebablCore` instance for all Babilo SDK modules.
+Chat reuses the shared Project Media service:
 
 ```dart
 final media = MebablStorageService(core: core);
@@ -36,20 +33,28 @@ final realtime = MebablChatRealtimeClient(
 );
 ```
 
-The application owns the shared `media` service and disposes it when the
-application shuts down. If Chat creates its own Storage service, call
-`chat.dispose()` to release its delivery client.
+The application owns the shared `media` service and disposes it when shutting
+down. Call `chat.dispose()` only when Chat created and owns its own media service.
 
-## Send messages
+## Project identity and conversations
+
+All participant arguments and responses use `accountId` values. The same Account
+can participate in conversations from any client application registered in its
+Project. Do not send an ApplicationUser ID as a Chat participant ID.
 
 ```dart
+final conversation = await chat.createConversation(
+  type: 'direct',
+  participantAccountIds: [otherAccountId],
+);
+
 final sent = await chat.sendMessage(
-  conversationId: conversationId,
+  conversationId: conversation.id,
   content: 'Hello',
 );
 
 await chat.sendMessage(
-  conversationId: conversationId,
+  conversationId: conversation.id,
   content: 'Reply',
   replyToMessageId: sent.id,
 );
@@ -57,11 +62,12 @@ await chat.sendMessage(
 
 The SDK creates a `clientMessageId` for idempotent send behavior. Persist and
 reuse the same ID when retrying queued messages. The backend derives the thread
-root from `replyToMessageId`.
+root from the reply relationship.
 
-## Attach media
+## Attachments and Project Media
 
-Upload and attach a local file through one operation:
+Upload originals through `mebabl_storage`, wait until the resulting `MediaAsset`
+is ready, then attach its ID:
 
 ```dart
 final attachment = await chat.uploadAndAttachFile(
@@ -69,64 +75,41 @@ final attachment = await chat.uploadAndAttachFile(
   filePath: pickedFile.path,
   kind: 'image',
 );
-```
 
-For files already uploaded through the shared Storage SDK, attach the returned
-MediaAsset ID directly:
-
-```dart
 await chat.attachFileToMessage(
   messageId: messageId,
-  mediaAssetId: mediaAsset.id,
+  mediaAssetId: uploadedAsset.id,
   kind: 'image',
 );
 ```
 
-The helper waits for server-side processing before attaching. To display an
-attachment, request a short-lived delivery URL:
+Every Chat attachment requires a valid Project `MediaAsset` ID. Device paths,
+bucket IDs, provider names, storage keys, and legacy stored-file IDs are not
+Chat API inputs. To display or play a private attachment, use only the Chat
+content endpoint:
 
 ```dart
-final delivery = await chat.createAttachmentDeliveryLink(
-  attachment: attachment,
+final content = await chat.openAttachmentContent(
+  attachmentId: attachment.id,
 );
-final imageUrl = delivery.url;
+// Feed content.stream into the image/audio/file pipeline.
 ```
 
-Do not persist or log delivery URLs. Request a fresh link when needed.
+The endpoint checks active conversation membership and supports byte ranges
+when the backing stream supports seeking. Deleting an attachment removes only
+the Chat reference; it does not delete the shared MediaAsset. Delete a media
+asset through `mebabl_storage` only after backend reference checks allow it.
 
-Remove an attachment with `deleteMessageAttachment`. This removes the Chat
-reference only; it does not delete a shared MediaAsset. Delete the MediaAsset
-through `mebabl_storage` only after no resource references remain.
+Voice messages are created through the backend voice-message operation, which
+validates the media asset and creates the message and attachment atomically.
 
-## Voice messages
+## Realtime and recovery
 
-```dart
-final voiceMessage = await chat.uploadAndSendVoiceMessage(
-  conversationId: conversationId,
-  filePath: recordingPath,
-  durationMilliseconds: duration.inMilliseconds,
-);
-```
+Connect to `/hubs/realtime`. Join and leave conversation groups with
+`JoinConversation` and `LeaveConversation`; use `StartTyping` and `StopTyping`
+for typing state. Realtime event payloads identify people with `accountId` and
+message authors with `senderAccountId`.
 
-The backend validates the audio format, duration, ownership, readiness, and
-Project scope. It creates the voice message and attachment atomically.
-
-## Share a Content post in Chat
-
-```dart
-await chat.sendPostShare(
-  conversationId: conversationId,
-  postId: postId,
-);
-```
-
-The recipient loads the post through Content API with their own permissions.
-
-## Realtime
-
-The current backend hub is `/hubs/realtime`. Join conversation groups with
-`JoinConversation`, leave with `LeaveConversation`, and send typing indicators
-through `StartTyping` and `StopTyping`. Use the REST sync endpoint after
-reconnect to recover missed events.
-
-See `BACKEND_COMPATIBILITY.md` for the API contracts.
+Realtime events are synchronization hints, not a durable queue. After reconnect,
+call the message sync API using `afterEventSequence` to recover changes and
+deleted-message tombstones. See `BACKEND_COMPATIBILITY.md` for the full contract.

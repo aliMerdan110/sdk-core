@@ -1,13 +1,31 @@
+## 4.1.1
+
+- Updated `mebabl_storage` to `^2.3.0`, including backend-aligned Audio and File MediaAsset kinds.
+- Exposed optional `contentType` on file and voice uploads so WebM audio can be distinguished from WebM video.
+- Fixed flow-control brace lints in the Chat service and JSON helpers.
+- Retained opaque cursor forwarding and positive sequence validation.
+
 # Changelog
 
-## 2.0.1
+## 4.1.0
 
-- Replaced nullable conditional map entries with Dart null-aware map values.
+- Align `mebabl_core` and `mebabl_storage` with the accepted SDK releases.
+- Require Dart 3.9.2 and Flutter 3.35.0.
+- Preserve opaque inbox cursors exactly as returned by the backend.
+- Validate sequence cursors consistently for thread and message-search requests.
 
-## 2.0.0
 
-- Replaced Chat attachment `StoredFileId` with unified Project `MediaAssetId`.
-- Added shared `mebabl_storage` integration and secure delivery-link access.
-- Added upload-and-attach and upload-and-send-voice helpers with processing checks.
-- Updated attachment parsing and voice-message response mapping to the Phase 43–47 backend contract.
-- Removed legacy StoredFile/Storage V2 client contract.
+## 4.0.0
+
+- Breaking identity migration: Chat participant, sender, reader, reactor, blocker,
+  and pin identities now use canonical Project `Account` IDs.
+- Conversation creation now uses `participantAccountIds`.
+- Privacy and block routes use `/accounts/{accountId}/block`.
+- Removed Social post-share APIs and payload models from Chat.
+- Removed historical attachment compatibility: `mediaAssetId` is required.
+- Message edit uses `PATCH` consistently with the backend contract.
+- Chat retention and data ownership are Project-scoped.
+
+## 3.0.1
+
+- Previous Application User-scoped Chat API contract.

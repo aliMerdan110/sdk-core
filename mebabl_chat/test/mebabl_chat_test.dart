@@ -7,7 +7,7 @@ void main() {
       final message = MebablChatMessage.fromJson({
         'id': 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
         'conversationId': 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-        'senderId': 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+        'senderAccountId': 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
         'clientMessageId': 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
         'sequence': 12,
         'type': 'text',

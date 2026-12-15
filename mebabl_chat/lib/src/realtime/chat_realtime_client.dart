@@ -87,7 +87,9 @@ class MebablChatRealtimeClient {
     _ensureNotDisposed();
     if (isConnected) return;
     final pending = _connecting;
-    if (pending != null) return pending;
+    if (pending != null) {
+      return pending;
+    }
 
     final future = _connectInternal();
     _connecting = future;
@@ -252,6 +254,8 @@ class MebablChatRealtimeClient {
   }
 
   void _ensureNotDisposed() {
-    if (_disposed) throw StateError('Chat realtime client has been disposed.');
+    if (_disposed) {
+      throw StateError('Chat realtime client has been disposed.');
+    }
   }
 }

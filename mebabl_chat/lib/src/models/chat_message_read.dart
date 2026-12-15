@@ -4,14 +4,14 @@ import 'json_helpers.dart';
 class MebablChatMessageRead {
   final String? id;
   final String messageId;
-  final String userId;
+  final String accountId;
   final DateTime readAtUtc;
   final bool isInferredFromConversationCursor;
 
   const MebablChatMessageRead({
     this.id,
     required this.messageId,
-    required this.userId,
+    required this.accountId,
     required this.readAtUtc,
     this.isInferredFromConversationCursor = false,
   });
@@ -20,7 +20,7 @@ class MebablChatMessageRead {
       MebablChatMessageRead(
         id: json['id'] is String ? json['id'] as String : null,
         messageId: requiredString(json, 'messageId'),
-        userId: requiredString(json, 'userId'),
+        accountId: requiredString(json, 'accountId'),
         readAtUtc: requiredDateTime(json, 'readAt'),
         isInferredFromConversationCursor: json['isInferredFromConversationCursor'] == true,
       );
@@ -28,7 +28,7 @@ class MebablChatMessageRead {
   Map<String, dynamic> toJson() => {
         'id': id,
         'messageId': messageId,
-        'userId': userId,
+        'accountId': accountId,
         'readAt': readAtUtc.toUtc().toIso8601String(),
         'isInferredFromConversationCursor': isInferredFromConversationCursor,
       };

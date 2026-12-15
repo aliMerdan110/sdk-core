@@ -5,7 +5,7 @@ class MebablChatPinnedMessage {
   final String id;
   final String conversationId;
   final String messageId;
-  final String pinnedByUserId;
+  final String pinnedByAccountId;
   final DateTime pinnedAtUtc;
   final DateTime? expiresAtUtc;
   final MebablChatMessage? message;
@@ -14,7 +14,7 @@ class MebablChatPinnedMessage {
     required this.id,
     required this.conversationId,
     required this.messageId,
-    required this.pinnedByUserId,
+    required this.pinnedByAccountId,
     required this.pinnedAtUtc,
     this.expiresAtUtc,
     this.message,
@@ -26,7 +26,7 @@ class MebablChatPinnedMessage {
       id: requiredString(json, 'id'),
       conversationId: requiredString(json, 'conversationId'),
       messageId: requiredString(json, 'messageId'),
-      pinnedByUserId: requiredString(json, 'pinnedByUserId'),
+      pinnedByAccountId: requiredString(json, 'pinnedByAccountId'),
       pinnedAtUtc: optionalDateTime(json['pinnedAtUtc'] ?? json['pinnedAt']) ??
           DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
       expiresAtUtc: optionalDateTime(json['expiresAtUtc']),

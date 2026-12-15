@@ -39,7 +39,7 @@ class MebablChatConversation {
 
   bool get isGroup => type.toLowerCase() == 'group';
   List<String> get participantIds =>
-      participants.map((item) => item.userId).toList(growable: false);
+      participants.map((item) => item.accountId).toList(growable: false);
 
   factory MebablChatConversation.fromJson(Map<String, dynamic> json) {
     final rawParticipants = json['participants'];
@@ -57,7 +57,7 @@ class MebablChatConversation {
     } else if (rawParticipantIds is List) {
       for (final id in rawParticipantIds.whereType<String>()) {
         participants.add(
-          MebablChatParticipant(userId: id, role: 'member'),
+          MebablChatParticipant(accountId: id, role: 'member'),
         );
       }
     }
