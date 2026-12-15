@@ -1,12 +1,12 @@
 # Mebabl Media Flutter SDK
 
-`mebabl_media` provides image and video asset operations for Flutter applications using the Mebabl Platform. It is designed for Android and works with the shared `mebabl_core` HTTP client and the User JWT supplied by `mebabl_auth`.
+`mebabl_media` provides image, video, audio, and document asset operations for Flutter applications using the Mebabl Platform. It is designed for Android and works with the shared `mebabl_core` HTTP client and the User JWT supplied by `mebabl_auth`.
 
 ## Requirements
 
-- Flutter 3.32.0 or later
-- Dart 3.8.1 or later
-- `mebabl_core` 1.2.0 or later
+- Flutter 3.35.0 or later
+- Dart 3.9.2 or later
+- `mebabl_core` 1.6.1 or later
 - An initialized Mebabl application
 - A signed-in application user for upload, metadata, library, visibility, and delete operations
 - Public/unlisted media delivery can be anonymous only when both Media Rules and Storage Rules grant access
@@ -17,8 +17,8 @@ For a local SDK workspace:
 
 ```yaml
 dependencies:
-  mebabl_core: ^1.2.0
-  mebabl_auth: ^1.1.0
+  mebabl_core: ^1.6.1
+  mebabl_auth: ^1.4.1
   mebabl_media:
     path: ../mebabl_media
 ```
@@ -49,7 +49,7 @@ Future<void> main() async {
 
 The user must be signed in before calling upload, library, details, visibility, delete, or content methods. The Core auth interceptor attaches the current User JWT to these requests.
 
-## Upload an image or video from a local path
+## Upload image, video, audio, or document files
 
 ```dart
 final result = await media.uploadFile(
@@ -110,7 +110,7 @@ if (page.hasNextPage) {
 
 ## Get details and wait for processing
 
-An upload can be accepted before image/video processing is finished. Fetch the details endpoint to observe the status and generated variants:
+An upload can be accepted before media processing is finished. Fetch the details endpoint to observe the status and generated variants:
 
 ```dart
 final asset = await media.get(mediaId: result.id);
@@ -227,3 +227,11 @@ try {
   }
 }
 ```
+
+
+Project Media upload supports Image (25 MB), Audio (50 MB), File/document (100 MB), and Video (512 MB). The backend validates file signatures, extension, and MIME consistency; client checks are an early validation only. Pass `contentType: 'audio/webm'` when uploading audio in a WebM container so the backend can distinguish it from WebM video.
+
+
+## Project Media kinds
+
+The backend persists Image=1, Video=2, Audio=3, and File=4. The SDK accepts supported image, video, audio, and document extensions; upload limits are 25 MB, 512 MB, 50 MB, and 100 MB respectively. For an audio stream in a WebM container, set `contentType: 'audio/webm'`. File signatures, MIME consistency, and final size checks are enforced by the backend.

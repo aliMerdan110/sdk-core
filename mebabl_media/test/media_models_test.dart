@@ -81,6 +81,34 @@ void main() {
     expect(asset.isReady, isTrue);
   });
 
+  test('recognizes audio and document MediaAsset kinds', () {
+    final audio = MebablMediaAsset.fromJson({
+      'id': '77777777-7777-4777-8777-777777777771',
+      'kind': 3,
+      'visibility': 1,
+      'status': 5,
+      'originalFileName': 'voice.ogg',
+      'originalContentType': 'audio/ogg',
+      'originalSizeBytes': 2048,
+      'createdAt': '2026-12-14T00:00:00Z',
+      'variants': [],
+    });
+    final document = MebablMediaUploadResult.fromJson({
+      'id': '77777777-7777-4777-8777-777777777772',
+      'kind': 4,
+      'visibility': 1,
+      'status': 3,
+      'originalFileName': 'invoice.pdf',
+      'originalContentType': 'application/pdf',
+      'originalSizeBytes': 2048,
+      'sha256Hash': 'abc123',
+      'createdAt': '2026-12-14T00:00:00Z',
+    });
+
+    expect(audio.isAudio, isTrue);
+    expect(document.isFile, isTrue);
+  });
+
   test('parses a paged media library', () {
     final page = MebablMediaLibraryPage.fromJson({
       'page': 1,

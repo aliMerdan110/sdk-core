@@ -1,7 +1,7 @@
 import 'media_enum_value.dart';
 import 'media_variant.dart';
 
-/// Detailed representation of an image or video media asset.
+/// Detailed representation of a Project Media asset (image, video, audio, or file).
 ///
 /// Enum fields retain the raw API value. Use [MebablMediaEnumValue.isNamed]
 /// when the backend emits enum names, or [MebablMediaEnumValue.numericValue]
@@ -75,6 +75,8 @@ class MebablMediaAsset {
 
   bool get isImage => kind.matches('Image', 1);
   bool get isVideo => kind.matches('Video', 2);
+  bool get isAudio => kind.matches('Audio', 3);
+  bool get isFile => kind.matches('File', 4);
   bool get isReady => status.matches('Ready', 5);
   bool get isPrivate => visibility.matches('Private', 1);
   bool get isPublic => visibility.matches('Public', 2);

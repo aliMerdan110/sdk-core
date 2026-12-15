@@ -29,6 +29,8 @@ class MebablMediaUploadResult {
 
   bool get isImage => kind.matches('Image', 1);
   bool get isVideo => kind.matches('Video', 2);
+  bool get isAudio => kind.matches('Audio', 3);
+  bool get isFile => kind.matches('File', 4);
   bool get isPrivate => visibility.matches('Private', 1);
   bool get isPublic => visibility.matches('Public', 2);
   bool get isUnlisted => visibility.matches('Unlisted', 3);

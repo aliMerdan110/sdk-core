@@ -1,3 +1,10 @@
+## 1.4.0
+
+- Aligned with `mebabl_core ^1.6.1` and Dart 3.9.2 / Flutter 3.35.0.
+- Added Audio and File upload support matching Project Media backend formats and size limits.
+- Added optional MIME content type for ambiguous containers such as audio/webm.
+- Added typed Audio and File accessors to upload and asset models.
+
 ## 1.1.0
 
 - Added `Unlisted` media visibility.

@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:http_parser/http_parser.dart';
 import 'package:mebabl_core/mebabl_core.dart';
 
 import '../models/media_asset.dart';
@@ -29,6 +30,8 @@ class MebablMediaService {
   static const String basePath = '/api/sdk/media';
   static const int maximumImageSizeBytes = 25 * 1024 * 1024;
   static const int maximumVideoSizeBytes = 512 * 1024 * 1024;
+  static const int maximumAudioSizeBytes = 50 * 1024 * 1024;
+  static const int maximumFileSizeBytes = 100 * 1024 * 1024;
 
   static final RegExp _guidPattern = RegExp(
     r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-'
@@ -40,14 +43,15 @@ class MebablMediaService {
 
   const MebablMediaService({required this.core, this.visibilityJsonEncoder});
 
-  /// Uploads an image or video from a local file path.
+  /// Uploads an image, video, audio recording, or supported document from a local file path.
   ///
-  /// Supported formats are validated by the server using file signatures:
-  /// JPEG, PNG, GIF, WebP, MP4, MOV, and WebM. Server-side limits are 25 MB
-  /// for images and 512 MB for videos.
+  /// Supported formats are validated by the server using file signatures.
+  /// Server-side limits are 25 MB for images, 50 MB for audio, 100 MB for
+  /// documents, and 512 MB for videos.
   Future<MebablMediaUploadResult> uploadFile({
     required String filePath,
     String? fileName,
+    String? contentType,
     MebablMediaVisibility visibility = MebablMediaVisibility.private,
     MebablMediaUploadProgressCallback? onSendProgress,
     CancelToken? cancelToken,
@@ -61,24 +65,30 @@ class MebablMediaService {
     }
 
     final resolvedName = _resolveFileName(filePath, fileName);
+    final resolvedContentType = contentType == null || contentType.trim().isEmpty
+        ? null
+        : _normalizeContentType(contentType);
     final multipartFile = await MultipartFile.fromFile(
       filePath,
       filename: resolvedName,
+      contentType: resolvedContentType == null ? null : MediaType.parse(resolvedContentType),
     );
 
     return _upload(
       file: multipartFile,
+      contentType: resolvedContentType,
       visibility: visibility,
       onSendProgress: onSendProgress,
       cancelToken: cancelToken,
     );
   }
 
-  /// Uploads image or video bytes. This is useful with image-picker and
-  /// file-picker packages, and avoids requiring this package to own a picker.
+  /// Uploads image, video, audio, or document bytes. This is useful with picker
+  /// packages and avoids requiring this package to own a picker.
   Future<MebablMediaUploadResult> uploadBytes({
     required List<int> bytes,
     required String fileName,
+    String? contentType,
     MebablMediaVisibility visibility = MebablMediaVisibility.private,
     MebablMediaUploadProgressCallback? onSendProgress,
     CancelToken? cancelToken,
@@ -89,13 +99,18 @@ class MebablMediaService {
     final normalizedFileName = fileName.trim();
     _validateFileName(normalizedFileName);
 
+    final resolvedContentType = contentType == null || contentType.trim().isEmpty
+        ? null
+        : _normalizeContentType(contentType);
     final multipartFile = MultipartFile.fromBytes(
       bytes,
       filename: normalizedFileName,
+      contentType: resolvedContentType == null ? null : MediaType.parse(resolvedContentType),
     );
 
     return _upload(
       file: multipartFile,
+      contentType: resolvedContentType,
       visibility: visibility,
       onSendProgress: onSendProgress,
       cancelToken: cancelToken,
@@ -297,6 +312,7 @@ class MebablMediaService {
 
   Future<MebablMediaUploadResult> _upload({
     required MultipartFile file,
+    required String? contentType,
     required MebablMediaVisibility visibility,
     required MebablMediaUploadProgressCallback? onSendProgress,
     required CancelToken? cancelToken,
@@ -304,7 +320,7 @@ class MebablMediaService {
     if (file.length <= 0) {
       throw ArgumentError('The uploaded file is empty.');
     }
-    _validateUploadSize(file.filename ?? '', file.length);
+    _validateUploadSize(file.filename ?? '', file.length, contentType);
 
     final formData = FormData.fromMap({
       'file': file,
@@ -449,32 +465,54 @@ class MebablMediaService {
     return Uri.parse(core.config.baseUrl).resolve(normalized);
   }
 
-  void _validateUploadSize(String fileName, int size) {
+  void _validateUploadSize(String fileName, int size, String? contentType) {
+    if (size <= 0 || size > maximumVideoSizeBytes) {
+      throw ArgumentError.value(size, 'fileSize', 'Uploads must be between 1 byte and 512 MB.');
+    }
     final extension = fileName.contains('.')
         ? fileName.substring(fileName.lastIndexOf('.')).toLowerCase()
         : '';
     const imageExtensions = {'.jpg', '.jpeg', '.png', '.gif', '.webp'};
     const videoExtensions = {'.mp4', '.mov', '.webm'};
+    const audioExtensions = {
+      '.aac', '.mp3', '.mpga', '.m4a', '.wav', '.ogg', '.oga', '.opus', '.flac'
+    };
+    const documentExtensions = {
+      '.pdf', '.txt', '.csv', '.json', '.zip', '.rtf', '.docx', '.xlsx', '.pptx'
+    };
 
-    if (imageExtensions.contains(extension)) {
-      if (size > maximumImageSizeBytes) {
-        throw ArgumentError('Image uploads cannot exceed 25 MB.');
-      }
-      return;
+    final maximum = imageExtensions.contains(extension)
+        ? maximumImageSizeBytes
+        : audioExtensions.contains(extension)
+            ? maximumAudioSizeBytes
+            : documentExtensions.contains(extension)
+                ? maximumFileSizeBytes
+                : videoExtensions.contains(extension)
+                    ? (extension == '.webm' && contentType == 'audio/webm'
+                        ? maximumAudioSizeBytes
+                        : maximumVideoSizeBytes)
+                    : null;
+    if (maximum == null) {
+      throw ArgumentError.value(fileName, 'fileName', 'The file extension is not supported by Project Media.');
     }
-
-    if (videoExtensions.contains(extension)) {
-      if (size > maximumVideoSizeBytes) {
-        throw ArgumentError('Video uploads cannot exceed 512 MB.');
-      }
-      return;
+    if (size > maximum) {
+      final kind = imageExtensions.contains(extension)
+          ? 'Image'
+          : audioExtensions.contains(extension)
+              ? 'Audio'
+              : documentExtensions.contains(extension)
+                  ? 'Document'
+                  : (extension == '.webm' && contentType == 'audio/webm' ? 'Audio' : 'Video');
+      throw ArgumentError('$kind uploads cannot exceed ${maximum ~/ (1024 * 1024)} MB.');
     }
+  }
 
-    throw ArgumentError.value(
-      fileName,
-      'fileName',
-      'Supported media extensions are .jpg, .jpeg, .png, .gif, .webp, .mp4, .mov, and .webm.',
-    );
+  String _normalizeContentType(String value) {
+    final normalized = value.trim().toLowerCase();
+    if (!RegExp(r'^[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+$').hasMatch(normalized)) {
+      throw ArgumentError.value(value, 'contentType', 'A valid MIME content type is required.');
+    }
+    return normalized;
   }
 
   String _resolveFileName(String filePath, String? suppliedName) {
