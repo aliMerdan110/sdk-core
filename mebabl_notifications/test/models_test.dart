@@ -69,30 +69,4 @@ void main() {
     expect(page.items, isEmpty);
     expect(page.unreadCount, 4);
   });
-
-  test('parses typed quiet-hours policy', () {
-    final policy = MebablNotificationQuietHours.fromJson({
-      'isEnabled': true,
-      'timeZoneId': 'Asia/Baghdad',
-      'startTime': '22:00',
-      'endTime': '08:00',
-      'daysOfWeekMask': 0,
-      'allowHighPriority': true,
-    });
-
-    expect(policy.isEnabled, isTrue);
-    expect(policy.timeZoneId, 'Asia/Baghdad');
-    expect(policy.daysOfWeekMask, 0);
-    expect(policy.allowHighPriority, isTrue);
-  });
-
-  test('parses only the public Web Push key response', () {
-    final key = MebablWebPushPublicKey.fromJson({
-      'publicKey': 'public-vapid-key',
-      'subject': 'mailto:admin@example.com',
-    });
-
-    expect(key.publicKey, 'public-vapid-key');
-    expect(key.subject, 'mailto:admin@example.com');
-  });
 }

@@ -190,3 +190,8 @@ account JSON or private server credentials into a Flutter app.
 - Parse array-based inbox and category preference responses.
 - Serialize concurrent SignalR connects and clean up a failed connection attempt.
 - Initialize the default Firebase app on first device registration when platform configuration is available.
+
+
+## Secure storage compatibility
+
+Version 1.3.3 uses `flutter_secure_storage: ^10.3.1` and `mebabl_core: ^1.6.2`. Existing `FlutterSecureStorage` injection points and notification-device registration APIs are unchanged.

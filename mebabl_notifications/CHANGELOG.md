@@ -1,3 +1,13 @@
+## 1.3.4
+
+- Align Firebase dependencies with FlutterFire BoM 5.3.0 (`firebase_core ^5.3.0`, `firebase_messaging ^17.2.0`).
+- Raise minimum SDK requirements to Dart 3.12 and Flutter 3.44 for the selected Firebase versions.
+
+## 1.3.3
+
+- Upgrade `mebabl_core` to `^1.6.2` and `flutter_secure_storage` to `^10.3.1` to align notification device-id persistence with the current secure-storage dependency graph used by `file_picker` 13.6.x.
+- Preserve the existing injectable `FlutterSecureStorage` API and notification registration behavior.
+
 ## 1.3.2
 
 - Updated the minimum Core package dependency to `mebabl_core ^1.6.1`.
