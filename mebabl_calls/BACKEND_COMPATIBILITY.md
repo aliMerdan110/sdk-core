@@ -92,9 +92,9 @@ media service and persist only the resulting Project `MediaAssetId`.
 
 ## Required package versions
 
-- `mebabl_core: ^1.6.1`
-- `mebabl_chat: ^4.1.1`
-- `flutter_webrtc: >=1.6.3 <1.7.0`
+- `mebabl_core: ^1.6.2`
+- `mebabl_chat: ^4.1.2`
+- `flutter_webrtc: ^1.8.0`
 
 Static contract review is recorded in `PHASE55_VALIDATION.md`. Run
 `flutter analyze` and `flutter test` in the consuming Flutter environment.

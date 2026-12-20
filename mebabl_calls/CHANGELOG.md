@@ -1,3 +1,9 @@
+## 2.1.4
+
+- Publish the Calls SDK with `flutter_webrtc: ^1.8.0`.
+- Align README and backend compatibility requirements with the actual package constraints (`mebabl_core ^1.6.2`, `mebabl_chat ^4.1.2`).
+- No public Calls API or backend signaling contract changes.
+
 ## 2.1.2
 
 - Fixes the `use_null_aware_elements` analyzer info in call-history query parameters.

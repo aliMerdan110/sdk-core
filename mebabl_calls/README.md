@@ -14,9 +14,9 @@ flows directly over WebRTC and is ephemeral; it is not uploaded to Storage.
 
 - Dart `>=3.9.2 <4.0.0`
 - Flutter `>=3.35.0`
-- `mebabl_core: ^1.6.1`
-- `mebabl_chat: ^4.1.1`
-- `flutter_webrtc: >=1.6.3 <1.7.0`
+- `mebabl_core: ^1.6.2`
+- `mebabl_chat: ^4.1.2`
+- `flutter_webrtc: ^1.8.0`
 
 ## Initialize
 

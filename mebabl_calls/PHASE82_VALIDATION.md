@@ -5,7 +5,7 @@
 - [x] SignalR method names and argument order match `RealtimeHub`.
 - [x] Reconnection flow uses backend `RejoinCall` and refreshes server state before rebuilding peer connections.
 - [x] Call event names match the shared Chat Realtime event subscription.
-- [x] Calls depends on `mebabl_chat: ^4.1.1`.
+- [x] Calls depends on `mebabl_chat: ^4.1.2`.
 - [x] Live WebRTC media remains transient; no legacy Storage endpoint or parallel upload service is used.
 - [x] Both model test files assert the canonical Account and cursor contracts; stale User/offset assertions are removed.
 
